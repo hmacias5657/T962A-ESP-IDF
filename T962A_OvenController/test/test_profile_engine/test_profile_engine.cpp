@@ -1,0 +1,197 @@
+#include "unity.h"
+#include "ProfileEngine.h"
+#include <cstring>
+
+static ReflowRecipe makeTestRecipe() {
+    ReflowRecipe r = {};
+    strcpy(r.name, "TestProfile");
+    r.preheatTemp = 150.0f;
+    r.soakTemp = 180.0f;
+    r.peakTemp = 235.0f;
+    r.rampTimeSec = 60;
+    r.soakTimeSec = 90;
+    r.reflowTimeSec = 30;
+    r.holdTimeSec = 15;
+    return r;
+}
+
+void setUp(void) {}
+void tearDown(void) {}
+
+// --- Unloaded state ---
+void test_unloaded_returns_zero(void) {
+    ProfileEngine pe;
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, pe.getSetpoint(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, pe.getSetpoint(100));
+    TEST_ASSERT_EQUAL_INT(STAGE_IDLE, pe.getStage(0));
+    TEST_ASSERT_EQUAL_UINT32(0, pe.getTotalDuration());
+    TEST_ASSERT_NULL(pe.getRecipe());
+}
+
+// --- Ramp stage interpolation ---
+void test_ramp_interpolation_start(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // At t=0: setpoint should be AMBIENT_TEMP (25.0)
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, pe.getSetpoint(0));
+}
+
+void test_ramp_interpolation_mid(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // At t=30 (mid of 60s ramp): interpolate between 25 and 180
+    float expected = 25.0f + 0.5f * (180.0f - 25.0f);  // = 102.5
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, expected, pe.getSetpoint(30));
+}
+
+void test_ramp_interpolation_end(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // At t=60 (end of ramp): should be soakTemp
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(60));
+}
+
+// --- Soak stage ---
+void test_soak_constant(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // During soak (t=61 to t=150): constant at soakTemp
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(61));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(100));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(150));
+}
+
+// --- Reflow stage interpolation ---
+void test_reflow_interpolation(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // Reflow: t=151 to t=180, interpolate from 180 to 235
+    // At t=165 (mid): 180 + 0.5*(235-180) = 207.5
+    uint32_t midReflow = 60 + 90 + 15;  // 165
+    float expected = 180.0f + 0.5f * (235.0f - 180.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, expected, pe.getSetpoint(midReflow));
+}
+
+// --- Hold stage ---
+void test_hold_constant(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // Hold: t=181 to t=195, constant at peakTemp
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 235.0f, pe.getSetpoint(181));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 235.0f, pe.getSetpoint(190));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 235.0f, pe.getSetpoint(195));
+}
+
+// --- Cooldown stage ---
+void test_cooldown_decay(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // Cooldown starts at t=195 (holdEnd), ends at t=255 (195+60)
+    // Midpoint of cooldown is t=225
+    // At t=225 (mid): interpolate from 235 to 25
+    float expected = 235.0f + 0.5f * (25.0f - 235.0f);  // = 130.0
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, expected, pe.getSetpoint(225));
+}
+
+// --- Complete stage ---
+void test_complete_returns_ambient(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    uint32_t total = pe.getTotalDuration();
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, pe.getSetpoint(total + 1));
+}
+
+// --- Stage transitions ---
+void test_stage_transitions(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // Boundary checks — getStage uses strict < comparisons
+    TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.getStage(0));
+    TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.getStage(59));
+    TEST_ASSERT_EQUAL_INT(STAGE_SOAK, pe.getStage(60));
+    TEST_ASSERT_EQUAL_INT(STAGE_SOAK, pe.getStage(149));
+    TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.getStage(150));
+    TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.getStage(179));
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(180));
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(239));
+    TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE, pe.getStage(255));
+}
+
+// --- Ramp rate ---
+void test_ramp_rate_preheat(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    float rate = pe.getRampRate(30);  // During preheat
+    float expected = (180.0f - 25.0f) / 60.0f;
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, expected, rate);
+}
+
+void test_ramp_rate_soak(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, pe.getRampRate(100));  // Soak: rate=0
+}
+
+void test_ramp_rate_reflow(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    float rate = pe.getRampRate(165);  // During reflow
+    float expected = (235.0f - 180.0f) / 30.0f;
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, expected, rate);
+}
+
+void test_ramp_rate_cooldown(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, -1.0f, pe.getRampRate(225));  // Cooldown: -1
+}
+
+// --- Total duration ---
+void test_total_duration(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    // 60 + 90 + 30 + 15 + 60 (cooldown) = 255
+    TEST_ASSERT_EQUAL_UINT32(255, pe.getTotalDuration());
+}
+
+// --- Edge cases ---
+void test_zero_ramp_time(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.rampTimeSec = 0;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    // t=0: ramp stage but zero-length, should still return a valid setpoint
+    TEST_ASSERT_TRUE(pe.getSetpoint(0) >= 25.0f);
+}
+
+void test_zero_reflow_time(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.reflowTimeSec = 0;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    // Should not crash, transition through stages
+    TEST_ASSERT_TRUE(pe.getSetpoint(0) >= 0.0f);
+    TEST_ASSERT_TRUE(pe.getSetpoint(300) >= 0.0f);
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_unloaded_returns_zero);
+    RUN_TEST(test_ramp_interpolation_start);
+    RUN_TEST(test_ramp_interpolation_mid);
+    RUN_TEST(test_ramp_interpolation_end);
+    RUN_TEST(test_soak_constant);
+    RUN_TEST(test_reflow_interpolation);
+    RUN_TEST(test_hold_constant);
+    RUN_TEST(test_cooldown_decay);
+    RUN_TEST(test_complete_returns_ambient);
+    RUN_TEST(test_stage_transitions);
+    RUN_TEST(test_ramp_rate_preheat);
+    RUN_TEST(test_ramp_rate_soak);
+    RUN_TEST(test_ramp_rate_reflow);
+    RUN_TEST(test_ramp_rate_cooldown);
+    RUN_TEST(test_total_duration);
+    RUN_TEST(test_zero_ramp_time);
+    RUN_TEST(test_zero_reflow_time);
+    return UNITY_END();
+}
