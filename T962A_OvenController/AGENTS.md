@@ -129,3 +129,55 @@ Data stored as: strings (names), int32 scaled by 100 (temps) or 1000 (gains), u8
 - U8G2: define `U8X8_USE_PINS` before `#include "u8g2.h"` to enable `u8x8_SetPin`/`u8x8_GetPinValue` macros
 - U8G2 callbacks (`u8x8_byte_ks0108`, `u8x8_gpio_and_delay_esp32`) are C functions; declare with `extern "C"` when called from C++
 - KS0108 uses parallel 8-bit protocol (6800-style); no SPI bus needed. LCD pins are driven directly via GPIO.
+
+## Orchestration & Compliance
+
+This project follows the [Subagent Orchestration Framework](../../ORCHESTRATION.agnostic.md).
+
+### Companion Documents
+
+| Document | Location | Purpose |
+|----------|----------|---------|
+| **Orchestration framework** | `ORCHESTRATION.agnostic.md` (repo root) | Subagent decomposition, pipeline rules, gate rules, commit policy |
+| **Per-project registry** | `PROJECTS.md` (repo root) | Build commands, paths, conventions, verification ladder, allowlist rules |
+| **Lessons learned** | `LESSONS.md` (repo root) | Anti-patterns and mistakes to avoid |
+
+### Verification Ladder (per PROJECTS.md)
+
+| Level | Check | When |
+|-------|-------|------|
+| **Level 1** | `idf.py build` succeeds | Always — before every commit |
+| **Level 2** | `clang-format --dry-run -Werror` | If tooling is available |
+| **Level 2** | `clang-tidy` static analysis | If tooling is available |
+
+### Test Commands
+
+| Purpose | Command |
+|---------|---------|
+| **Build host tests** | `cd T962A_OvenController/test && cmake -B build && cmake --build build` |
+| **Run host tests** | `cd T962A_OvenController/test/build && ctest --output-on-failure` |
+| **Build firmware** | `cd T962A_OvenController && idf.py build` |
+
+### Test Coverage
+
+| Test Suite | Module Under Test | Tests |
+|------------|-------------------|-------|
+| `test_profile_engine` | `ProfileEngine` | 17 — interpolation, stages, ramp rates, edge cases |
+| `test_aituner` | `AITuner` | 18 — zone mapping, gain scheduling, metrics, fine-tuning |
+| `test_pid_math` | `BresenhamPID` (compute only) | 14 — PID math, integral, feedforward, clamping |
+
+### CI/CD
+
+GitHub Actions workflow at `.github/workflows/ci.yml` runs three parallel jobs:
+1. **Lint & Format Check** — `clang-format --dry-run -Werror`
+2. **Build Firmware** — ESP-IDF build in `espressif/idf:v5.3` container
+3. **Host Unit Tests** — cmake build + ctest
+
+### Commit Policy (per orchestration §6)
+
+- Every successful change is committed immediately
+- Build + Test + Verify must pass before commit
+- Never stage build artifacts (`build/`, `*.bin`, `*.elf`, `sdkconfig`)
+- Never push without user permission
+- Never amend commits
+- Feature branch required if on default branch
