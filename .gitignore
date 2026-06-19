@@ -28,3 +28,6 @@ dist/
 
 # ESP-IDF generated
 managed_components/
+
+# Orchestration framework
+ORCHESTRATION.agnostic.md
