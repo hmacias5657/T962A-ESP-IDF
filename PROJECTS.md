@@ -1,6 +1,6 @@
 # PROJECTS.md — Per-Project Registry
 
-> Companion to `ORCHESTRATION.agnostic.md`. Resolves all placeholders
+> Per-project registry. Resolves all placeholders
 > (`<build-cmd>`, `<test-cmd>`, `<lint-cmd>`, per-project paths, conventions,
 > verification ladder, allowlist rules) for each project in this repo.
 

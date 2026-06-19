@@ -1,7 +1,6 @@
 # LESSONS.md — Portfolio Anti-Patterns & Lessons Learned
 
 > Audited mistakes and anti-patterns from real projects.
-> Referenced by `ORCHESTRATION.agnostic.md` §11.
 
 ---
 

@@ -130,18 +130,6 @@ Data stored as: strings (names), int32 scaled by 100 (temps) or 1000 (gains), u8
 - U8G2 callbacks (`u8x8_byte_ks0108`, `u8x8_gpio_and_delay_esp32`) are C functions; declare with `extern "C"` when called from C++
 - KS0108 uses parallel 8-bit protocol (6800-style); no SPI bus needed. LCD pins are driven directly via GPIO.
 
-## Orchestration & Compliance
-
-This project follows the [Subagent Orchestration Framework](../../ORCHESTRATION.agnostic.md).
-
-### Companion Documents
-
-| Document | Location | Purpose |
-|----------|----------|---------|
-| **Orchestration framework** | `ORCHESTRATION.agnostic.md` (repo root) | Subagent decomposition, pipeline rules, gate rules, commit policy |
-| **Per-project registry** | `PROJECTS.md` (repo root) | Build commands, paths, conventions, verification ladder, allowlist rules |
-| **Lessons learned** | `LESSONS.md` (repo root) | Anti-patterns and mistakes to avoid |
-
 ### Verification Ladder (per PROJECTS.md)
 
 | Level | Check | When |
@@ -173,7 +161,7 @@ GitHub Actions workflow at `.github/workflows/ci.yml` runs three parallel jobs:
 2. **Build Firmware** — ESP-IDF build in `espressif/idf:v5.3` container
 3. **Host Unit Tests** — cmake build + ctest
 
-### Commit Policy (per orchestration §6)
+### Commit Policy
 
 - Every successful change is committed immediately
 - Build + Test + Verify must pass before commit
