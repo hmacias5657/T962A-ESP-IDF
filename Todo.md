@@ -19,12 +19,12 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 0: Build and CI
 
-- [~] **B1** Load the ESP-IDF environment in CI: changed, not yet run on GitHub
+- [x] **B1** Load the ESP-IDF environment in CI, with a pinned component manager
 - [x] **B2** Create the versioned firmware from the finished binary
 - [x] **B3** Commit `sdkconfig.defaults` (reset on watchdog timeout follows with S10)
 - [x] **B4** Fit the partition table in 4 MB of flash
 - [x] **B5** Pin ESP-IDF 5.2.x everywhere
-- [~] **B6** Repair and pin formatting, reformat sources: passes locally, not yet run on GitHub
+- [x] **B6** Repair and pin formatting, reformat sources
 
 ## Phase 1: Safety
 
@@ -104,4 +104,5 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 | Date | Change | Checks |
 |---|---|---|
-| 2026-12-31 | Phase 0: build, partitions, ESP-IDF version, CI and formatting | Clean and incremental builds pass with ESP-IDF 5.2.2; versioned files match the build output; 3 of 3 host test programs pass; format check passes |
+| 2026-12-31 | Phase 0: build, partitions, ESP-IDF version, CI and formatting | Clean and incremental builds pass with ESP-IDF 5.2.2; versioned files match the build output; 3 of 3 host test programs pass; format check passes; all CI jobs pass (run 53042735495) |
+| 2026-12-31 | User manual: added safety warning and known issues, corrected wrong instructions (part of Q7) | Compared with the source code |
