@@ -4,6 +4,26 @@
 
 The OvenController converts a T962A reflow oven into a programmable, closed-loop reflow soldering station with precise temperature control, live monitoring, and safety features.
 
+## Safety Warning and Known Issues
+
+> **Do not connect the heater to mains power with this firmware version.** It has not been tested on a real oven, and the E-STOP does not reliably keep the heater off.
+
+These problems are known in v1.11.0. Fixes are tracked in `Todo.md` at the root of the repository.
+
+| Area | What happens now |
+|------|------------------|
+| E-STOP and faults | The heater can switch back on after a stop, and can stay on after you acknowledge it. **Disconnect mains power to stop the oven.** |
+| Temperature sensing | TC2 is not read; both readings come from TC1. The spatial delta check therefore does not work. |
+| Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
+| Monitoring | Temperature is checked only during a run or calibration test, not in the menus or after an E-STOP. |
+| Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
+| Peak hold | The heater switches off when the hold period starts. |
+| Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
+| Soak time | It is not saved. After a restart it is 0, so set it again before each run. |
+| Fine-tuning | Adjusted gains are not kept between runs. |
+| Settings | Max Bake cannot be selected, and thermocouple offsets cannot be adjusted from the menus. |
+| Buzzer | It can stay on after a cycle ends or an E-STOP is acknowledged. |
+
 ## Hardware Overview
 
 ### Front Panel Controls
@@ -11,15 +31,15 @@ The OvenController converts a T962A reflow oven into a programmable, closed-loop
 |--------|----------|
 | F1 (UP) | Navigate up / increase value |
 | F2 (DOWN) | Navigate down / decrease value |
-| F3 (LEFT) | Navigate left / previous field |
-| F4 (RIGHT) | Navigate right / next field |
+| F3 (LEFT) | Back / cancel; switches view during a run |
+| F4 (RIGHT) | Next field; switches view during a run |
 | S (SELECT/START) | Confirm selection / start reflow |
-| E-STOP | Emergency stop (immediate SSR cut) |
+| E-STOP | Emergency stop (see Known Issues: do not rely on it in this version) |
 
 ### Display
 - 128x64 GLCD screen (KS0108) with multi-page menu system
 - Splash screen on boot shows firmware version + detected line frequency (50Hz or 60Hz)
-- Live plot during reflow (8-minute rolling window, 280°C range)
+- Live plot during reflow (280°C range)
 
 ## Main Menu
 
@@ -49,7 +69,7 @@ Select **Create Recipe** to create a new recipe with default values, then edit f
 | Fine-Tune | ON/OFF | ON | Per-profile adaptive gain fine-tuning |
 
 **Editing controls:**
-- **F3 (LEFT) / F4 (RIGHT)**: Switch between fields
+- **F4 (RIGHT)**: Move to the next field (returns to the first after the last)
 - **F1 (UP) / F2 (DOWN)**: Increase / decrease value (temperatures in 5°C steps, times in 5s steps; **toggles Fine-Tune ON/OFF**)
 - **S (SELECT)**: Save recipe and return to main menu
 - **F3 (LEFT)** on any field: Cancel and return to main menu
@@ -69,7 +89,9 @@ Select **Create Recipe** to create a new recipe with default values, then edit f
    - TC1 and TC2 individual temperatures
    - Mini temperature bar at the bottom (actual vs setpoint)
 5. During a run, press **F3 (LEFT) / F4 (RIGHT)** to toggle between the running display and a full-screen live temperature graph
-6. Cycle completes automatically; buzzer sounds three times, returns to main menu
+6. Cycle completes automatically; the buzzer sounds and the display returns to the menu
+
+The only way to end a run early is the E-STOP.
 
 ## Bake Mode
 
@@ -87,7 +109,7 @@ For drying solder paste, preheating PCBs, or general baking:
 | Setting | Range | Description |
 |---------|-------|-------------|
 | Units | °C / °F | Toggle with **F4 (RIGHT)** or **S (SELECT)** |
-| Max Bake | 5–999 min | Maximum allowed bake duration. Adjust with **F1 (UP) / F2 (DOWN)** |
+| Max Bake | 5–999 min | Maximum allowed bake duration. Cannot be selected in this version |
 
 Press **F3 (LEFT)** to save and return to main menu.
 
@@ -95,7 +117,7 @@ Press **F3 (LEFT)** to save and return to main menu.
 
 Select **Calibration** from the main menu to open the calibration submenu with three options:
 
-1. **TC Offset Info** — displays instructions for calibrating thermocouple offsets.
+1. **TC Offset Info** — information screen only; pressing S does not zero the offset in this version.
 2. **Profile Cal Test** — runs a two-phase (heat then cool) calibration test at full power to measure per-zone heating/cooling rates and system dead times. Results are applied to all recipes with a 1.2× safety margin.
 3. **View Cal Info** — read-only viewer for all stored calibration data and PID gains.
 
@@ -114,9 +136,9 @@ Press **F3 (LEFT)** at any time to return to the calibration submenu.
 ## Safety Features
 
 ### Automatic Shutdown Triggers
-The system immediately enters E-STOP state and disables both SSR outputs when:
-- **Over-temperature**: Any sensor exceeds 280°C
-- **Sensor fault**: Average temperature reads below 5°C (indicates TC disconnect)
+During a run or calibration test, the system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. See **Known Issues** for the current limits.
+- **Over-temperature**: The average temperature exceeds 280°C
+- **Sensor fault**: Either sensor reads below 5°C (indicates TC disconnect)
 - **Spatial delta**: Temperature difference between TC1 and TC2 exceeds 45°C
 - **Hardware E-STOP**: Dedicated E-STOP button pressed
 
@@ -124,7 +146,7 @@ The system immediately enters E-STOP state and disables both SSR outputs when:
 1. Resolve the fault condition (over-temp, sensor fault, etc.)
 2. The display shows "EMERGENCY STOP / Over-temp or Fault / Press SELECT to acknowledge"
 3. Press **S (SELECT)** to acknowledge, reset PID, and return to main menu
-4. If the fault persists, the system will re-enter E-STOP on the next control cycle
+4. Acknowledging does not check whether the fault is gone. It is only checked again during the next run
 
 ## Display Screens
 
@@ -152,7 +174,7 @@ Reflow Oven
 Ver 1.11.0
 50 Hz
 ```
-Shown for ~2s on boot. Displays firmware version and auto-detected line frequency. If measurement fails, shows "Measuring..." until timeout.
+Shown briefly on boot. Displays firmware version and auto-detected line frequency. If measurement fails, shows "Measuring..." until timeout.
 
 ### Live Run Display (default view)
 ```
@@ -178,7 +200,7 @@ Plot SP:150C (or 302F in Fahrenheit mode)
 │∙                      ∙   │
 └────────────────────────────┘
 ```
-Full-screen temperature graph showing actual vs setpoint over time. Toggle with **F3 (LEFT) / F4 (RIGHT)** during a run. The setpoint line appears as a dashed row of pixels. X-axis scrolls with new data (8-minute window, 480 samples at ~2s intervals).
+Full-screen temperature graph showing actual vs setpoint over time. Toggle with **F3 (LEFT) / F4 (RIGHT)** during a run. The setpoint line appears as a dashed row of pixels. The graph shows the most recent 116 samples and stops updating after 480 samples (about 16–19 minutes).
 
 ### Calibration Info View (PID Gains page)
 ```
@@ -219,7 +241,7 @@ Reflow:45s Hold:10s
 Shows recipe temperature setpoints (in user-selected °C or °F) and timing parameters. Press **S** to cycle to PID Gains page.
 
 ### Plot Axes
-- X-axis: up to 480 samples (rolling ~8 minutes)
+- X-axis: the most recent 116 samples, about 4–5 minutes; recording stops after 480 samples
 - Y-axis: 0–280°C
 - Setpoint line: dashed row of pixels
 - Actual temperature: connected line segments
@@ -230,10 +252,10 @@ Shows recipe temperature setpoints (in user-selected °C or °F) and timing para
 Thermocouple offsets (TC1 and TC2) are stored in NVS and applied automatically at startup. To calibrate:
 1. Place a calibrated temperature probe next to the oven TC
 2. Navigate to **Calibration → TC Offset Info** for instructions
-3. Offsets are adjusted by modifying `g_settings.tc1Offset` / `g_settings.tc2Offset` in the source or via the calibration info screen
+3. Offsets can currently only be changed in the source (`g_settings.tc1Offset` / `g_settings.tc2Offset`)
 
 ### Sensor Check
-If the display shows "SENSOR FAULT":
+If a run stops with "Over-temp / Fault":
 - Verify K-type thermocouple connections to the ADS1015
 - Check for open circuits or damaged TC wires
 - Ensure ADS1015 power (3.3V) is stable
@@ -247,8 +269,9 @@ If the display shows "SENSOR FAULT":
 | Temp reads erratic | Noise on I2C lines | Shorter wires, add pull-ups |
 | Oven not heating | SSR wiring or ZC signal | Check SSR gate and zero-cross wiring |
 | Cycle stops early | E-STOP triggered | Check for over-temp or sensor fault |
-| Buzzer constant | E-STOP alarm active | Press S to acknowledge |
-| Recipe won't save | NVS full or corrupted | Reflash firmware to erase NVS |
+| Buzzer constant | Known issue after a cycle or E-STOP | Restart the controller |
+| Recipe won't save | 10 recipes already stored, or NVS corrupted | Edit an existing recipe. If NVS is corrupted, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
+| Recipes or settings missing after a firmware update | Partition layout changed after v1.11.0 | Enter them again |
 | Wrong line frequency | Mains missing at startup | Check ZC input signal; fallback is 50Hz |
 
 ## Technical Specifications
@@ -270,4 +293,4 @@ If the display shows "SENSOR FAULT":
 
 Current version: **v1.11.0**
 
-Version is defined in `main/Config.h` and appended to the firmware binary automatically by the `rename_firmware.py` CMake POST_BUILD step (runs after every `idf.py build`). Version and line frequency are shown on the GLCD splash screen, and also logged via serial monitor (`ESP_LOGI` output).
+Version is defined in `main/Config.h` and appended to the firmware binary automatically by `rename_firmware.py`, which runs during `idf.py build`. Version and line frequency are shown on the GLCD splash screen, and also logged via serial monitor (`ESP_LOGI` output).

@@ -36,7 +36,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Integral management: reset on zone transition, Ki suppression near peak
 - Cooldown: heater forced off during cooldown stage
 - NVS persistence: 10 recipes, per-zone gains, settings, calibration, sequence tracking
-- Post-build auto-versioning: `rename_firmware.py` runs automatically via CMake POST_BUILD
+- Post-build auto-versioning: `rename_firmware.py` runs automatically during `idf.py build`
 - Safety: over-temp (280°C), sensor fault (<5°C), spatial delta (>45°C), HW E-STOP
 - Buzzer patterns for transitions, completion, errors, E-STOP
 
@@ -46,6 +46,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 T962A_OvenController/
 ├── CMakeLists.txt              # Top-level CMake (project OvenController)
 ├── sdkconfig                   # idf.py menuconfig output (gitignored)
+├── sdkconfig.defaults          # Committed project settings (flash size, partitions, CPU, watchdog)
 ├── partitions.csv              # Custom partition table (NVS + OTA)
 ├── rename_firmware.py          # Post-build firmware versioning script
 ├── CHANGELOG.md                # Release history
@@ -72,7 +73,8 @@ T962A_OvenController/
 ## Getting Started
 
 ### Prerequisites
-- ESP-IDF v5.x (install via VSCode extension or `git clone`)
+- ESP-IDF v5.2.x, 5.2.2 or later (install via VSCode extension or `git clone`). CI uses 5.2.2.
+- ESP32 module with at least 4 MB of flash
 - ESP32 target
 
 ### Build & Flash
@@ -80,14 +82,14 @@ All commands run from the `T962A_OvenController/` directory:
 ```bash
 cd T962A_OvenController
 idf.py set-target esp32
-idf.py menuconfig
-# Settings: CPU freq 240MHz, dual-core, custom partition table
 idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
+Project settings come from `sdkconfig.defaults`. An existing local `sdkconfig` takes precedence over it, so after pulling a change to the defaults run `idf.py set-target esp32` again. This regenerates `sdkconfig`, keeps the previous one as `sdkconfig.old`, and clears the build directory.
+
 ### Firmware Versioning (Auto Post-Build)
-The `rename_firmware.py` script runs **automatically** as a CMake POST_BUILD step after every `idf.py build`. It reads the version from `Config.h` and creates:
+The `rename_firmware.py` script runs **automatically** during `idf.py build`, whenever a new firmware binary is generated. It reads the version from `Config.h` and creates:
 - `OvenController_v1.11.0_20260603_120000.bin` — unique timestamped archive
 - `OvenController_v1.11.0.bin` — latest version shortcut
 
@@ -116,7 +118,7 @@ Firmware version is defined in `main/Config.h`:
 #define FIRMWARE_VERSION_MINOR 11
 #define FIRMWARE_VERSION_PATCH 0
 ```
-The `rename_firmware.py` script runs automatically via CMake POST_BUILD after each `idf.py build`.
+The `rename_firmware.py` script runs automatically during `idf.py build`, whenever a new firmware binary is generated.
 
 ## Porting Notes
 

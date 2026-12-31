@@ -1,0 +1,107 @@
+# Todo: T962A Reflow Oven Controller
+
+Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file with every change.
+
+**Last updated:** 2026-12-31
+
+**Do not connect the heater to mains power until phases 1, 2 and 5 are complete.**
+
+`[ ]` open · `[~]` in progress · `[x]` done and checked
+
+## Decisions needed
+
+- [ ] **D1** Which thermocouple amplifier is fitted, and does it have an offset? (blocks S5)
+- [ ] **D2** Which ESP32 module or board is used? (blocks S6)
+- [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
+- [ ] **D4** Run the cooling fan during an E-STOP? (affects S1, C4)
+- [ ] **D5** Should "Preheat Temp" affect the profile? (affects phase 2)
+- [ ] **D6** Project licence (blocks part of Q8)
+
+## Phase 0: Build and CI
+
+- [~] **B1** Load the ESP-IDF environment in CI: changed, not yet run on GitHub
+- [x] **B2** Create the versioned firmware from the finished binary
+- [x] **B3** Commit `sdkconfig.defaults` (reset on watchdog timeout follows with S10)
+- [x] **B4** Fit the partition table in 4 MB of flash
+- [x] **B5** Pin ESP-IDF 5.2.x everywhere
+- [~] **B6** Repair and pin formatting, reformat sources: passes locally, not yet run on GitHub
+
+## Phase 1: Safety
+
+- [ ] **S1** Keep outputs off after E-STOP, fault and acknowledge
+- [ ] **S2** Make the control task sole owner of outputs and state
+- [ ] **S3** Read thermocouple 2 from the correct ADC channel
+- [ ] **S4** Wait for ADC conversion and handle I2C errors
+- [ ] **S5** Correct thermocouple scaling and offset (needs D1)
+- [ ] **S6** Reassign keys F2 and F3 or specify a module (needs D2)
+- [ ] **S7** Check over-temperature per sensor with little filtering
+- [ ] **S8** Monitor temperature in every state
+- [ ] **S9** Detect stuck heater, detached sensor and lost zero-crossing
+- [ ] **S10** Watchdog for both tasks, with reset on timeout
+- [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
+- [ ] **S12** Document external pull-ups and SSR pull-downs
+- [ ] **S13** Keep a margin between maximum setpoint and trip limit
+
+## Phase 2: Control and profile behaviour
+
+- [ ] **C1** Reset all run state at the start of every run
+- [ ] **C2** Correct the inverted cooling output
+- [ ] **C3** Run cooling during cooldown
+- [ ] **C4** Implement system fan control (see D4)
+- [ ] **C5** Add a hold stage at peak
+- [ ] **C6** Use the real clock for profile time
+- [ ] **C7** Correct the mains frequency measurement
+- [ ] **C8** Rescale PID gains and integral limit
+- [ ] **C9** Save adaptive tuning results to the source recipe
+- [ ] **C10** Judge overshoot against the current setpoint
+- [ ] **C11** Use one zone definition throughout
+- [ ] **C12** Use measured cooling rates and cooling dead time
+- [ ] **C13** Correct calibration timeout and keep old results on cancel
+- [ ] **C14** Distribute heater pulses evenly
+- [ ] **D5** Apply the decision on preheat temperature
+
+## Phase 3: Data and user interface
+
+- [ ] **U1** Save soak time; use versioned recipe records
+- [ ] **U2** Validate stored values and report save errors
+- [ ] **U3** Switch the buzzer off after patterns and on acknowledge
+- [ ] **U4** Initialise the display before starting the UI task
+- [ ] **U5** Make Max Bake selectable
+- [ ] **U6** Implement thermocouple offset adjustment
+- [ ] **U7** Add a normal way to stop a run
+- [ ] **U8** Make the temperature plot roll
+- [ ] **U9** Fit all text on the screen
+- [ ] **U10** Show applied heater power, including feedforward
+- [ ] **U11** Show the cause on the fault screen
+- [ ] **U12** Rename and delete recipes; "list full" message
+
+## Phase 4: Structure, tests and documentation
+
+- [ ] **Q1** Split `main.cpp` into modules
+- [ ] **Q2** Replace shared globals with messages between tasks
+- [ ] **Q3** Put hardware access behind interfaces
+- [ ] **Q4** Strengthen weak tests
+- [ ] **Q5** Add missing tests and a thermal simulation
+- [ ] **Q6** Remove unused code; run `clang-tidy` in CI
+- [ ] **Q7** Correct the README and manual; keep one README
+- [ ] **Q8** Add project licence (needs D6) and U8g2 licence text
+
+## Phase 5: Hardware commissioning
+
+- [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
+- [ ] **H2** Low-voltage lamp: power output, E-STOP, watchdog, faults
+- [ ] **H3** Compare thermocouples with a reference probe
+- [ ] **H4** Supervised low-temperature run with independent thermal cutoff
+- [ ] **H5** Calibration and full profile on a scrap board
+
+## Phase 6: Optional
+
+- [ ] **O1** Serial or CSV run logging
+- [ ] **O2** Built-in starter recipes
+- [ ] **O3** Wi-Fi monitoring and over-the-air updates
+
+## Log
+
+| Date | Change | Checks |
+|---|---|---|
+| 2026-12-31 | Phase 0: build, partitions, ESP-IDF version, CI and formatting | Clean and incremental builds pass with ESP-IDF 5.2.2; versioned files match the build output; 3 of 3 host test programs pass; format check passes |

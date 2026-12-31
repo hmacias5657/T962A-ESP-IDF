@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Project settings are now committed in `sdkconfig.defaults`: 4 MB flash, custom partition table, 240 MHz CPU, watchdog. An existing local `sdkconfig` must be regenerated with `idf.py set-target esp32` to pick them up.
+- The custom partition table is now actually used. The `nvs2` partition was reduced to 128 KB so that the table fits in 4 MB of flash. Settings saved by earlier builds may be lost, because those used the default table.
+- ESP-IDF is pinned to 5.2.x (5.2.2 in CI).
+- Source files reformatted with `clang-format` 18.1.8; no functional change.
+
+### Fixed
+- Clean builds failed because the firmware renaming step ran before the binary existed. Incremental builds labelled the previous firmware as the new one.
+- CI: load the ESP-IDF environment, repair the invalid `.clang-format`, and pin the `clang-format` version.
+
 ## [1.11.0] — 2026-06-03
 
 ### Added
