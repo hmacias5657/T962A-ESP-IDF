@@ -14,7 +14,8 @@ void ProfileEngine::loadRecipe(const ReflowRecipe& recipe) {
 }
 
 float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {
-    if (!_loaded) return 0.0f;
+    if (!_loaded)
+        return 0.0f;
 
     uint32_t t = elapsedSec;
 
@@ -29,30 +30,35 @@ float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {
     } else if (t <= tSoakEnd) {
         return _recipe.soakTemp;
     } else if (t <= tReflowEnd) {
-        return interpolate((float)t, (float)tSoakEnd, (float)tReflowEnd, _recipe.soakTemp, _recipe.peakTemp);
+        return interpolate((float)t, (float)tSoakEnd, (float)tReflowEnd, _recipe.soakTemp,
+                           _recipe.peakTemp);
     } else if (t <= tHoldEnd) {
         return _recipe.peakTemp;
     } else if (t <= tCoolEnd) {
-        return interpolate((float)t, (float)tHoldEnd, (float)tCoolEnd, _recipe.peakTemp, AMBIENT_TEMP);
+        return interpolate((float)t, (float)tHoldEnd, (float)tCoolEnd, _recipe.peakTemp,
+                           AMBIENT_TEMP);
     } else {
         return AMBIENT_TEMP;
     }
 }
 
 float ProfileEngine::getRampRate(uint32_t elapsedSec) const {
-    if (!_loaded) return 0.0f;
+    if (!_loaded)
+        return 0.0f;
 
     ReflowStage stage = getStage(elapsedSec);
 
     switch (stage) {
         case STAGE_PREHEAT: {
-            if (_recipe.rampTimeSec == 0) return 0.0f;
+            if (_recipe.rampTimeSec == 0)
+                return 0.0f;
             return (_recipe.soakTemp - AMBIENT_TEMP) / _recipe.rampTimeSec;
         }
         case STAGE_SOAK:
             return 0.0f;
         case STAGE_REFLOW: {
-            if (_recipe.reflowTimeSec == 0) return 0.0f;
+            if (_recipe.reflowTimeSec == 0)
+                return 0.0f;
             return (_recipe.peakTemp - _recipe.soakTemp) / _recipe.reflowTimeSec;
         }
         case STAGE_COOLDOWN:
@@ -63,23 +69,29 @@ float ProfileEngine::getRampRate(uint32_t elapsedSec) const {
 }
 
 ReflowStage ProfileEngine::getStage(uint32_t elapsedSec) const {
-    if (!_loaded) return STAGE_IDLE;
+    if (!_loaded)
+        return STAGE_IDLE;
 
     uint32_t t = elapsedSec;
-    if (t < _recipe.rampTimeSec) return STAGE_PREHEAT;
+    if (t < _recipe.rampTimeSec)
+        return STAGE_PREHEAT;
     t -= _recipe.rampTimeSec;
-    if (t < _recipe.soakTimeSec) return STAGE_SOAK;
+    if (t < _recipe.soakTimeSec)
+        return STAGE_SOAK;
     t -= _recipe.soakTimeSec;
-    if (t < _recipe.reflowTimeSec) return STAGE_REFLOW;
+    if (t < _recipe.reflowTimeSec)
+        return STAGE_REFLOW;
     t -= _recipe.reflowTimeSec;
-    if (t < _recipe.holdTimeSec + COOLDOWN_DURATION_SEC) return STAGE_COOLDOWN;
+    if (t < _recipe.holdTimeSec + COOLDOWN_DURATION_SEC)
+        return STAGE_COOLDOWN;
     return STAGE_COMPLETE;
 }
 
 uint32_t ProfileEngine::getTotalDuration() const {
-    if (!_loaded) return 0;
-    return _recipe.rampTimeSec + _recipe.soakTimeSec +
-           _recipe.reflowTimeSec + _recipe.holdTimeSec + COOLDOWN_DURATION_SEC;
+    if (!_loaded)
+        return 0;
+    return _recipe.rampTimeSec + _recipe.soakTimeSec + _recipe.reflowTimeSec + _recipe.holdTimeSec +
+           COOLDOWN_DURATION_SEC;
 }
 
 const ReflowRecipe* ProfileEngine::getRecipe() const {
@@ -87,7 +99,8 @@ const ReflowRecipe* ProfileEngine::getRecipe() const {
 }
 
 float ProfileEngine::interpolate(float t, float t0, float t1, float v0, float v1) const {
-    if (t1 <= t0) return v0;
+    if (t1 <= t0)
+        return v0;
     float ratio = (t - t0) / (t1 - t0);
     ratio = fmaxf(0.0f, fminf(1.0f, ratio));
     return v0 + ratio * (v1 - v0);

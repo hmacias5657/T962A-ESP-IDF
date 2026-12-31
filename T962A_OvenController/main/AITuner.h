@@ -16,6 +16,7 @@ public:
     void resetMetrics(ZoneMetrics& m, float setpoint, uint32_t elapsedSec) const;
     void updateMetrics(ZoneMetrics& m, float temp, float setpoint, float dt) const;
     void fineTuneZone(const ZoneMetrics& m, PidGains& g) const;
+
 private:
     float _heatDeadTimeSec;
     float _coolDeadTimeSec;

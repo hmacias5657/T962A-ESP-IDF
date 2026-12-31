@@ -24,16 +24,17 @@ public:
                                 uint32_t elapsedSec, const float* history, uint32_t historyCount);
     void renderCalibTestResults(int oldRamp, int newRamp, int oldReflow, int newReflow,
                                 const float* heatRates, const float* coolRates,
-                                uint32_t heatDeadTimeMs, uint32_t coolDeadTimeMs,
-                                int recipeCount);
+                                uint32_t heatDeadTimeMs, uint32_t coolDeadTimeMs, int recipeCount);
     void renderCalibInfo(int recipeIdx, int recipeCount, const ReflowRecipe* recipes,
-                         const float* heatRates, const float* coolRates,
-                         uint32_t heatDeadTimeMs, uint32_t coolDeadTimeMs,
-                         int page);
+                         const float* heatRates, const float* coolRates, uint32_t heatDeadTimeMs,
+                         uint32_t coolDeadTimeMs, int page);
     void renderEstop();
     void renderMessage(const char* msg);
-    void setUseFahrenheit(bool useF) { _useFahrenheit = useF; }
+    void setUseFahrenheit(bool useF) {
+        _useFahrenheit = useF;
+    }
     void clear();
+
 private:
     float toDisplayUnit(float tempC) const;
     float toDisplayRate(float rateCPerS) const;

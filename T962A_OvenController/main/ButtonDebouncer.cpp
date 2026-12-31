@@ -4,10 +4,8 @@
 #include "driver/gpio.h"
 
 ButtonDebouncer::ButtonDebouncer() {
-    gpio_num_t pins[NUM_BUTTONS] = {
-        PIN_BTN_F1_UP, PIN_BTN_F2_DOWN, PIN_BTN_F3_LEFT,
-        PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT, PIN_ESTOP
-    };
+    gpio_num_t pins[NUM_BUTTONS] = {PIN_BTN_F1_UP,    PIN_BTN_F2_DOWN,  PIN_BTN_F3_LEFT,
+                                    PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT, PIN_ESTOP};
     for (int i = 0; i < NUM_BUTTONS; i++) {
         _buttons[i].pin = pins[i];
         _buttons[i].lastState = true;
@@ -43,14 +41,16 @@ void ButtonDebouncer::update() {
 
 bool ButtonDebouncer::isPressed(gpio_num_t pin) const {
     for (int i = 0; i < NUM_BUTTONS; i++) {
-        if (_buttons[i].pin == pin) return _buttons[i].pressed;
+        if (_buttons[i].pin == pin)
+            return _buttons[i].pressed;
     }
     return false;
 }
 
 bool ButtonDebouncer::anyPressed() const {
     for (int i = 0; i < NUM_BUTTONS; i++) {
-        if (_buttons[i].pressed) return true;
+        if (_buttons[i].pressed)
+            return true;
     }
     return false;
 }

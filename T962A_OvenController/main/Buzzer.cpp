@@ -4,11 +4,7 @@
 #include "driver/gpio.h"
 
 Buzzer::Buzzer()
-    : _activePattern(BUZZER_NONE)
-    , _patternStart(0)
-    , _lastToggle(0)
-    , _state(false)
-    , _step(0) {}
+    : _activePattern(BUZZER_NONE), _patternStart(0), _lastToggle(0), _state(false), _step(0) {}
 
 void Buzzer::init() {
     gpio_set_direction(PIN_BUZZER, GPIO_MODE_OUTPUT);
@@ -24,38 +20,53 @@ void Buzzer::play(BuzzerPattern pattern) {
 }
 
 void Buzzer::update() {
-    if (_activePattern == BUZZER_NONE) return;
+    if (_activePattern == BUZZER_NONE)
+        return;
 
     uint32_t now = getMillis();
     uint32_t elapsed = now - _patternStart;
 
     switch (_activePattern) {
-    case BUZZER_BUTTON_CLICK:
-        if (elapsed < 50) setOutput(true);
-        else if (elapsed < 100) setOutput(false);
-        else _activePattern = BUZZER_NONE;
-        break;
-    case BUZZER_STAGE_CHANGE:
-        if (elapsed < 200) setOutput(true);
-        else if (elapsed < 400) setOutput(false);
-        else _activePattern = BUZZER_NONE;
-        break;
-    case BUZZER_CYCLE_COMPLETE:
-        if ((elapsed / 200) % 2 == 0) setOutput(true);
-        else setOutput(false);
-        if (elapsed > 2000) _activePattern = BUZZER_NONE;
-        break;
-    case BUZZER_ERROR:
-        if ((elapsed / 300) % 2 == 0) setOutput(true);
-        else setOutput(false);
-        if (elapsed > 3000) _activePattern = BUZZER_NONE;
-        break;
-    case BUZZER_ESTOP_ALARM:
-        if ((elapsed / 100) % 2 == 0) setOutput(true);
-        else setOutput(false);
-        break;
-    default:
-        break;
+        case BUZZER_BUTTON_CLICK:
+            if (elapsed < 50)
+                setOutput(true);
+            else if (elapsed < 100)
+                setOutput(false);
+            else
+                _activePattern = BUZZER_NONE;
+            break;
+        case BUZZER_STAGE_CHANGE:
+            if (elapsed < 200)
+                setOutput(true);
+            else if (elapsed < 400)
+                setOutput(false);
+            else
+                _activePattern = BUZZER_NONE;
+            break;
+        case BUZZER_CYCLE_COMPLETE:
+            if ((elapsed / 200) % 2 == 0)
+                setOutput(true);
+            else
+                setOutput(false);
+            if (elapsed > 2000)
+                _activePattern = BUZZER_NONE;
+            break;
+        case BUZZER_ERROR:
+            if ((elapsed / 300) % 2 == 0)
+                setOutput(true);
+            else
+                setOutput(false);
+            if (elapsed > 3000)
+                _activePattern = BUZZER_NONE;
+            break;
+        case BUZZER_ESTOP_ALARM:
+            if ((elapsed / 100) % 2 == 0)
+                setOutput(true);
+            else
+                setOutput(false);
+            break;
+        default:
+            break;
     }
 }
 

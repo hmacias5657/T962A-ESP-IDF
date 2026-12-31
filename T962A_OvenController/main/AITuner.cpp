@@ -2,17 +2,20 @@
 #include "Config.h"
 #include <cmath>
 
-AITuner::AITuner()
-    : _heatDeadTimeSec(0.0f)
-    , _coolDeadTimeSec(0.0f) {}
+AITuner::AITuner() : _heatDeadTimeSec(0.0f), _coolDeadTimeSec(0.0f) {}
 
 int AITuner::selectZone(ReflowStage stage) const {
     switch (stage) {
-        case STAGE_PREHEAT:  return 0;
-        case STAGE_SOAK:     return 1;
-        case STAGE_REFLOW:   return 2;
-        case STAGE_COOLDOWN: return 3;
-        default:             return 4;
+        case STAGE_PREHEAT:
+            return 0;
+        case STAGE_SOAK:
+            return 1;
+        case STAGE_REFLOW:
+            return 2;
+        case STAGE_COOLDOWN:
+            return 3;
+        default:
+            return 4;
     }
 }
 
@@ -29,8 +32,12 @@ void AITuner::setDeadTime(float heatDeadTimeSec, float coolDeadTimeSec) {
     _coolDeadTimeSec = coolDeadTimeSec;
 }
 
-float AITuner::getHeatDeadTime() const { return _heatDeadTimeSec; }
-float AITuner::getCoolDeadTime() const { return _coolDeadTimeSec; }
+float AITuner::getHeatDeadTime() const {
+    return _heatDeadTimeSec;
+}
+float AITuner::getCoolDeadTime() const {
+    return _coolDeadTimeSec;
+}
 
 void AITuner::reset() {}
 
@@ -59,8 +66,10 @@ void AITuner::updateMetrics(ZoneMetrics& m, float temp, float setpoint, float dt
     m.errorSum += setpoint - temp;
     m.errorAbsSum += fabsf(setpoint - temp);
 
-    if (temp > m.tempMax) m.tempMax = temp;
-    if (temp < m.tempMin) m.tempMin = temp;
+    if (temp > m.tempMax)
+        m.tempMax = temp;
+    if (temp < m.tempMin)
+        m.tempMin = temp;
 
     if (temp > m.peakTemp) {
         m.peakTemp = temp;
@@ -77,7 +86,8 @@ void AITuner::updateMetrics(ZoneMetrics& m, float temp, float setpoint, float dt
     if (m.lastTemp != -999.0f) {
         float slope = (temp - m.lastTemp) / dt;
         float absSlope = fabsf(slope);
-        if (absSlope > m.maxRate) m.maxRate = absSlope;
+        if (absSlope > m.maxRate)
+            m.maxRate = absSlope;
 
         if (m.prevSlope != 0.0f && slope * m.prevSlope < 0.0f) {
             m.zeroCrossCount++;

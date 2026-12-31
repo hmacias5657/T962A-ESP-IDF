@@ -22,12 +22,20 @@ volatile int BresenhamPID::_measureCount = 0;
 volatile int64_t BresenhamPID::_measureFirstTime = 0;
 
 BresenhamPID::BresenhamPID()
-    : _kp(0.0f), _ki(0.0f), _kd(0.0f)
-    , _ckp(0.0f), _cki(0.0f), _ckd(0.0f)
-    , _setpoint(0.0f), _integral(0.0f), _prevError(0.0f)
-    , _heaterOutput(0.0f), _coolingOutput(0.0f)
-    , _feedforward(0.0f), _dFiltered(0.0f)
-    , _estopped(false) {}
+    : _kp(0.0f),
+      _ki(0.0f),
+      _kd(0.0f),
+      _ckp(0.0f),
+      _cki(0.0f),
+      _ckd(0.0f),
+      _setpoint(0.0f),
+      _integral(0.0f),
+      _prevError(0.0f),
+      _heaterOutput(0.0f),
+      _coolingOutput(0.0f),
+      _feedforward(0.0f),
+      _dFiltered(0.0f),
+      _estopped(false) {}
 
 void BresenhamPID::init() {
     gpio_config_t ssr_io = {
@@ -70,7 +78,8 @@ void BresenhamPID::setSetpoint(float setpoint) {
 }
 
 float BresenhamPID::compute(float input, float dt) {
-    if (_estopped) return 0.0f;
+    if (_estopped)
+        return 0.0f;
 
     float error = _setpoint - input;
 
@@ -92,8 +101,10 @@ float BresenhamPID::compute(float input, float dt) {
     }
 
     float totalHeater = _heaterOutput + _feedforward;
-    if (totalHeater > 1.0f) totalHeater = 1.0f;
-    if (totalHeater < 0.0f) totalHeater = 0.0f;
+    if (totalHeater > 1.0f)
+        totalHeater = 1.0f;
+    if (totalHeater < 0.0f)
+        totalHeater = 0.0f;
 
     bresenhamPower(totalHeater);
     bresenhamCooling(_coolingOutput);
@@ -103,34 +114,48 @@ float BresenhamPID::compute(float input, float dt) {
 
 void BresenhamPID::setFeedforward(float ff) {
     _feedforward = ff;
-    if (_feedforward < 0.0f) _feedforward = 0.0f;
-    if (_feedforward > FF_CAP_PCT) _feedforward = FF_CAP_PCT;
+    if (_feedforward < 0.0f)
+        _feedforward = 0.0f;
+    if (_feedforward > FF_CAP_PCT)
+        _feedforward = FF_CAP_PCT;
 }
 
 void BresenhamPID::setRawHeaterPower(float power) {
-    if (power < 0.0f) power = 0.0f;
-    if (power > 1.0f) power = 1.0f;
+    if (power < 0.0f)
+        power = 0.0f;
+    if (power > 1.0f)
+        power = 1.0f;
     _heaterOutput = power;
     _heaterOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_heaterOnCycles > BRESENHAM_CYCLES) _heaterOnCycles = BRESENHAM_CYCLES;
-    if (_heaterOnCycles < 0) _heaterOnCycles = 0;
+    if (_heaterOnCycles > BRESENHAM_CYCLES)
+        _heaterOnCycles = BRESENHAM_CYCLES;
+    if (_heaterOnCycles < 0)
+        _heaterOnCycles = 0;
     _coolingOutput = 0.0f;
     _coolingOnCycles = 0;
 }
 
 void BresenhamPID::setRawCoolingPower(float power) {
-    if (power < 0.0f) power = 0.0f;
-    if (power > 1.0f) power = 1.0f;
+    if (power < 0.0f)
+        power = 0.0f;
+    if (power > 1.0f)
+        power = 1.0f;
     _heaterOutput = 0.0f;
     _heaterOnCycles = 0;
     _coolingOutput = power;
     _coolingOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_coolingOnCycles > BRESENHAM_CYCLES) _coolingOnCycles = BRESENHAM_CYCLES;
-    if (_coolingOnCycles < 0) _coolingOnCycles = 0;
+    if (_coolingOnCycles > BRESENHAM_CYCLES)
+        _coolingOnCycles = BRESENHAM_CYCLES;
+    if (_coolingOnCycles < 0)
+        _coolingOnCycles = 0;
 }
 
-float BresenhamPID::getOutput() const { return _heaterOutput; }
-float BresenhamPID::getCoolingOutput() const { return _coolingOutput; }
+float BresenhamPID::getOutput() const {
+    return _heaterOutput;
+}
+float BresenhamPID::getCoolingOutput() const {
+    return _coolingOutput;
+}
 
 void BresenhamPID::emergencyStop() {
     _estopped = true;
@@ -139,7 +164,9 @@ void BresenhamPID::emergencyStop() {
     ESP_LOGW(TAG, "EMERGENCY STOP ACTIVATED");
 }
 
-bool BresenhamPID::isEstopped() const { return _estopped; }
+bool BresenhamPID::isEstopped() const {
+    return _estopped;
+}
 
 void BresenhamPID::reset() {
     _integral = 0.0f;
@@ -195,14 +222,18 @@ void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
 void BresenhamPID::bresenhamPower(float power) {
     float bounded = fmaxf(0.0f, fminf(1.0f, power));
     _heaterOnCycles = (int)(bounded * BRESENHAM_CYCLES);
-    if (_heaterOnCycles > BRESENHAM_CYCLES) _heaterOnCycles = BRESENHAM_CYCLES;
-    if (_heaterOnCycles < 0) _heaterOnCycles = 0;
+    if (_heaterOnCycles > BRESENHAM_CYCLES)
+        _heaterOnCycles = BRESENHAM_CYCLES;
+    if (_heaterOnCycles < 0)
+        _heaterOnCycles = 0;
 }
 
 void BresenhamPID::bresenhamCooling(float power) {
     _coolingOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_coolingOnCycles > BRESENHAM_CYCLES) _coolingOnCycles = BRESENHAM_CYCLES;
-    if (_coolingOnCycles < 0) _coolingOnCycles = 0;
+    if (_coolingOnCycles > BRESENHAM_CYCLES)
+        _coolingOnCycles = BRESENHAM_CYCLES;
+    if (_coolingOnCycles < 0)
+        _coolingOnCycles = 0;
 }
 
 void BresenhamPID::measureLineFrequency() {
@@ -220,12 +251,13 @@ void BresenhamPID::measureLineFrequency() {
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    ESP_LOGI(TAG, "Line: %.1f Hz (half-cycle: %" PRIu32 " us)",
-             getLineFrequency(), (uint32_t)_measuredHalfCycleUs);
+    ESP_LOGI(TAG, "Line: %.1f Hz (half-cycle: %" PRIu32 " us)", getLineFrequency(),
+             (uint32_t)_measuredHalfCycleUs);
 }
 
 uint32_t BresenhamPID::getHalfCycleUs() {
-    if (!_measureDone) return ZC_HALF_CYCLE_US_DEFAULT;
+    if (!_measureDone)
+        return ZC_HALF_CYCLE_US_DEFAULT;
     return _measuredHalfCycleUs;
 }
 

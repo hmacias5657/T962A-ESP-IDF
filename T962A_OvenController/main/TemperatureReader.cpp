@@ -5,9 +5,11 @@
 static const float EMA_ALPHA = 0.15f;
 
 TemperatureReader::TemperatureReader()
-    : _tc1Offset(0.0f), _tc2Offset(0.0f)
-    , _tc1Filtered(0.0f), _tc2Filtered(0.0f)
-    , _filterInitialized(false) {}
+    : _tc1Offset(0.0f),
+      _tc2Offset(0.0f),
+      _tc1Filtered(0.0f),
+      _tc2Filtered(0.0f),
+      _filterInitialized(false) {}
 
 void TemperatureReader::init(i2c_master_bus_handle_t bus) {
     _ads.init(bus, ADS1015_ADDR);
@@ -34,14 +36,17 @@ TemperatureData TemperatureReader::readSensors() {
     data.tc2 = _tc2Filtered + _tc2Offset;
     data.avg = (data.tc1 + data.tc2) * 0.5f;
     data.delta = fabsf(data.tc1 - data.tc2);
-    data.fault = (rawC1 < SENSOR_FAULT_C) || (rawC2 < SENSOR_FAULT_C) || (data.delta > SPATIAL_DELTA_C);
+    data.fault =
+        (rawC1 < SENSOR_FAULT_C) || (rawC2 < SENSOR_FAULT_C) || (data.delta > SPATIAL_DELTA_C);
 
     return data;
 }
 
 void TemperatureReader::setCalibrationOffset(int sensor, float offset) {
-    if (sensor == 0) _tc1Offset = offset;
-    else _tc2Offset = offset;
+    if (sensor == 0)
+        _tc1Offset = offset;
+    else
+        _tc2Offset = offset;
 }
 
 float TemperatureReader::getCalibrationOffset(int sensor) const {

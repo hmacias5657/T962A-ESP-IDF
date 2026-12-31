@@ -12,6 +12,7 @@ public:
     void setCalibrationOffset(int sensor, float offset);
     float getCalibrationOffset(int sensor) const;
     void resetFilters();
+
 private:
     ADS1015_Driver _ads;
     float _tc1Offset;

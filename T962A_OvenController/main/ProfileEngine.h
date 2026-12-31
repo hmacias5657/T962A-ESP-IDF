@@ -12,6 +12,7 @@ public:
     ReflowStage getStage(uint32_t elapsedSec) const;
     uint32_t getTotalDuration() const;
     const ReflowRecipe* getRecipe() const;
+
 private:
     ReflowRecipe _recipe;
     bool _loaded;

@@ -19,6 +19,7 @@ public:
     void update();
     void stop();
     bool isPlaying() const;
+
 private:
     BuzzerPattern _activePattern;
     uint32_t _patternStart;

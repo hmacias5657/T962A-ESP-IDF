@@ -19,6 +19,7 @@ public:
     bool isPressed(gpio_num_t pin) const;
     bool anyPressed() const;
     void clearPress(gpio_num_t pin);
+
 private:
     static const int NUM_BUTTONS = 6;
     Button _buttons[NUM_BUTTONS];

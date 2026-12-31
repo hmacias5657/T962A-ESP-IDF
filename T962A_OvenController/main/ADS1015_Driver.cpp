@@ -12,11 +12,7 @@ void ADS1015_Driver::init(i2c_master_bus_handle_t bus, uint8_t addr) {
 }
 
 int16_t ADS1015_Driver::readChannel(uint8_t channel) {
-    uint16_t config = 0x8000
-                    | (0x04 | (channel << 4)) << 12
-                    | 0x0200
-                    | 0x0100
-                    | 0x0060;
+    uint16_t config = 0x8000 | (0x04 | (channel << 4)) << 12 | 0x0200 | 0x0100 | 0x0060;
     writeRegister(0x01, config);
     vTaskDelay(pdMS_TO_TICKS(2));
     int16_t raw = readRegister(0x00);
