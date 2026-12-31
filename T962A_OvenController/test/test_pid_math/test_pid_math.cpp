@@ -336,6 +336,17 @@ void test_integral_continuity(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, output);
 }
 
+// --- Values used by the safety checks ---
+void test_reports_duty_in_use_and_mains_pulses(void) {
+    BresenhamPID pid;
+    uint32_t before = BresenhamPID::getZeroCrossCount();
+    startFullPower(pid);  // runs one power window
+    TEST_ASSERT_EQUAL_UINT32(BRESENHAM_CYCLES, BresenhamPID::getZeroCrossCount() - before);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, BresenhamPID::getHeaterDuty());
+    pid.emergencyStop();
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, BresenhamPID::getHeaterDuty());
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_basic_pid);
@@ -359,5 +370,6 @@ int main(void) {
     RUN_TEST(test_cooling_output_positive_on_overheat);
     RUN_TEST(test_feedforward_no_cooling_effect);
     RUN_TEST(test_integral_continuity);
+    RUN_TEST(test_reports_duty_in_use_and_mains_pulses);
     return UNITY_END();
 }

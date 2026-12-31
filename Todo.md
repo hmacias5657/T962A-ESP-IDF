@@ -10,7 +10,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Decisions needed
 
-- [x] **D1** Thermocouple amplifier: two AD8495 breakout boards with the ADS1015. Check the offset of the chosen board before buying
+- [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: original ESP32-WROOM development board with external antenna. GPIO 37 and 38 are not available on it
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
@@ -33,12 +33,12 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [~] **S2** Make the control task sole owner of outputs and state: stop now blocks all writes and idle forces outputs off; shared state remains
 - [x] **S3** Read thermocouple 2 from the correct ADC channel
 - [x] **S4** Wait for ADC conversion and handle I2C errors
-- [x] **S5** Correct thermocouple scaling and offset for the AD8495 (confirm the offset of the real board in H3)
+- [x] **S5** Correct thermocouple scaling and offset for the AD8495 (1.25 V assumed; measure the real modules in H3)
 - [x] **S6** Reassign keys F2 and F3 (check LCD D7 at power-up in H1)
 - [x] **S7** Check over-temperature per sensor with little filtering
 - [x] **S8** Monitor temperature in every state
-- [ ] **S9** Detect stuck heater, detached sensor and lost zero-crossing
-- [ ] **S10** Watchdog for both tasks, with reset on timeout
+- [x] **S9** Detect stuck heater, detached sensor and lost zero-crossing (limits are estimates; tune in H4)
+- [x] **S10** Watchdog for both tasks, with reset on timeout (compiled and reviewed only; test in H2)
 - [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
 - [x] **S12** Document external pull-ups and SSR pull-downs
 - [x] **S13** Keep a margin between maximum setpoint and trip limit
@@ -91,10 +91,10 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 ## Phase 5: Hardware commissioning
 
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
-- [ ] **H2** Low-voltage lamp: power output, E-STOP, watchdog, faults
+- [ ] **H2** Low-voltage lamp: power output, E-STOP, watchdog, faults, lost mains signal
 - [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
-- [ ] **H3** Compare thermocouples with a reference probe
-- [ ] **H4** Supervised low-temperature run with independent thermal cutoff
+- [ ] **H3** Measure the offset of both AD8495 modules, then compare thermocouples with a reference probe
+- [ ] **H4** Supervised low-temperature run with independent thermal cutoff; tune the stuck-heater and no-heating limits
 - [ ] **H5** Calibration and full profile on a scrap board
 
 ## Phase 6: Optional
@@ -114,3 +114,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S7, S8: unfiltered per-sensor check in every state, start and acknowledge blocked while unsafe, sampling about 5 times a second | Firmware builds; 7 new tests pass and fail when the rules are removed; control and UI task changes compiled and reviewed only |
 | 2026-12-31 | S13: setpoints limited to 270 °C and over-temperature stop raised to 290 °C (user decision); limit applied in the editor, bake mode, stored recipes, calibration and at run start | Firmware builds; 4 new tests pass, and fail when the limit is removed; menu and calibration changes compiled and reviewed only |
 | 2026-12-31 | S5, S6, S12, C4: AD8495 scaling, pins for ESP32-WROOM-32, wiring table, system fan control removed | Firmware builds; 6 new tests for scaling and pins pass; not checked on hardware |
+| 2026-12-31 | S9, S10: stuck heater, missing temperature rise, lost mains signal, watchdog, restart lock, stop reason on the display; display initialised before the tasks start | Firmware builds; 12 new tests pass and fail when the checks are removed; watchdog, restart and display changes compiled and reviewed only |

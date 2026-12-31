@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Safety:** the oven stops and shows "HEATER STUCK ON" if the temperature keeps rising while the heater is off. This is checked in every state, also after an E-STOP.
+- **Safety:** a run stops if the heater is at full power for a minute and either sensor does not follow, which indicates a detached sensor or a dead heater.
+- **Safety:** a run stops within about a second if the zero-crossing signal is lost, and cannot start without it. An output could previously stay on.
+- **Safety:** a watchdog restarts the controller if a task hangs for 5 seconds. After a crash or watchdog restart, the outputs stay off until the user acknowledges it.
+- The stop screen shows the reason for the stop.
+
 ### Changed
 - **Wiring:** pins now suit ESP32-WROOM-32 boards, which have no GPIO 37 or 38. F2 moves to GPIO 5, F3 to GPIO 0 and LCD D7 to GPIO 12. See "Wiring" in the user manual.
 - **Wiring:** the system fan is no longer controlled and must be wired to run continuously. Its PWM output was never switched on.
@@ -14,6 +21,8 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- The display is initialised before the UI task uses it. The previous order could crash at startup.
+- **Safety:** both outputs are switched off as the first step at startup.
 - **Safety:** the heater and fan switched back on after an E-STOP or fault, and could stay on after it was acknowledged. A stop now blocks both outputs until it is acknowledged, and they stay off afterwards. Tested on a computer only, not on hardware.
 - **Safety:** outputs are forced off whenever no run or calibration test is active, including after a calibration test is stopped.
 - **Safety:** thermocouple 2 was never read; both readings came from thermocouple 1. Both are now read, so the sensor difference check works. An oven with TC2 missing or wired wrongly will now report a fault.

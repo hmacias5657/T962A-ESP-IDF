@@ -1,4 +1,5 @@
 #include "unity.h"
+#include <cmath>
 #include "driver/gpio.h"
 #include "TemperatureReader.h"
 #include "SafetyMonitor.h"
@@ -277,47 +278,178 @@ void test_single_spike_does_not_trip(void) {
 // --- SafetyMonitor ---
 static TemperatureData sampleAt(float maxTemp, bool fault = false) {
     TemperatureData t = {};
+    t.tc1 = maxTemp;
+    t.tc2 = maxTemp;
     t.maxTemp = maxTemp;
     t.overTemp = maxTemp > OVERTEMP_C;
     t.fault = fault;
     return t;
 }
 
+// One sample 0.2 s after the previous one, with a normal mains signal
+static uint32_t s_nowMs = 0;
+static uint32_t s_pulses = 0;
+static StopReason check(SafetyMonitor& m, const TemperatureData& t, bool active,
+                        float duty = 0.0f, bool mains = true) {
+    s_nowMs += 200;
+    if (mains)
+        s_pulses += 20;
+    return m.update(t, {active, s_nowMs, duty, s_pulses});
+}
+
+// Changes both temperatures at the given rates until something stops or the time is over.
+// Returns the reason, and the time until then in elapsed.
+static StopReason simulate(SafetyMonitor& m, float& t1, float& t2, float rate1, float rate2,
+                           float duty, bool active, float seconds, float* elapsed = nullptr) {
+    for (int i = 1; i <= (int)(seconds * 5.0f); i++) {
+        t1 += rate1 * 0.2f;
+        t2 += rate2 * 0.2f;
+        TemperatureData t = sampleAt(fmaxf(t1, t2));
+        t.tc1 = t1;
+        t.tc2 = t2;
+        StopReason r = check(m, t, active, duty);
+        if (elapsed)
+            *elapsed = i * 0.2f;
+        if (r != STOP_NONE)
+            return r;
+    }
+    return STOP_NONE;
+}
+
 void test_overtemp_stops_in_every_state(void) {
     SafetyMonitor running, idle;
-    TEST_ASSERT_TRUE(running.update(sampleAt(OVERTEMP_C + 1.0f), true));
-    TEST_ASSERT_TRUE(idle.update(sampleAt(OVERTEMP_C + 1.0f), false));
+    TEST_ASSERT_TRUE(check(running, sampleAt(OVERTEMP_C + 1.0f), true));
+    TEST_ASSERT_TRUE(check(idle, sampleAt(OVERTEMP_C + 1.0f), false));
     TEST_ASSERT_FALSE(idle.canStart());
     TEST_ASSERT_FALSE(idle.canAcknowledge());
 }
 
 void test_sensor_fault_stops_run_but_only_blocks_start_when_idle(void) {
     SafetyMonitor m;
-    TEST_ASSERT_TRUE(m.update(sampleAt(100.0f, true), true));
-    TEST_ASSERT_FALSE(m.update(sampleAt(100.0f, true), false));
+    TEST_ASSERT_TRUE(check(m, sampleAt(100.0f, true), true));
+    TEST_ASSERT_FALSE(check(m, sampleAt(100.0f, true), false));
     TEST_ASSERT_FALSE(m.canStart());
     TEST_ASSERT_TRUE(m.canAcknowledge());
-    m.update(sampleAt(100.0f), false);
+    check(m, sampleAt(100.0f), false);
     TEST_ASSERT_TRUE(m.canStart());
 }
 
 void test_no_start_before_first_sample(void) {
     SafetyMonitor m;
     TEST_ASSERT_FALSE(m.canStart());
-    TEST_ASSERT_FALSE(m.update(sampleAt(25.0f), false));
+    TEST_ASSERT_FALSE(check(m, sampleAt(25.0f), false));
     TEST_ASSERT_TRUE(m.canStart());
 }
 
 void test_overtemp_stop_holds_until_cooled_with_valid_reading(void) {
     SafetyMonitor m;
-    m.update(sampleAt(OVERTEMP_C + 5.0f), true);
-    TEST_ASSERT_FALSE(m.update(sampleAt(OVERTEMP_RELEASE_C + 5.0f), false));
+    check(m, sampleAt(OVERTEMP_C + 5.0f), true);
+    TEST_ASSERT_FALSE(check(m, sampleAt(OVERTEMP_RELEASE_C + 5.0f), false));
     TEST_ASSERT_FALSE(m.canAcknowledge());
-    m.update(sampleAt(0.0f, true), false);  // a lost sensor does not prove it is cool
+    check(m, sampleAt(0.0f, true), false);  // a lost sensor does not prove it is cool
     TEST_ASSERT_FALSE(m.canAcknowledge());
-    m.update(sampleAt(OVERTEMP_RELEASE_C - 1.0f), false);
+    check(m, sampleAt(OVERTEMP_RELEASE_C - 1.0f), false);
     TEST_ASSERT_TRUE(m.canAcknowledge());
     TEST_ASSERT_TRUE(m.canStart());
+}
+
+// --- Mains signal ---
+void test_lost_mains_signal_stops_run_within_a_second(void) {
+    SafetyMonitor m;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, check(m, sampleAt(100.0f), true));
+    int samples = 1;
+    while (check(m, sampleAt(100.0f), true, 0.5f, false) == STOP_NONE && samples < 50)
+        samples++;
+    TEST_ASSERT_TRUE(samples > 1);  // one short gap is tolerated
+    TEST_ASSERT_TRUE(samples <= 5);
+    TEST_ASSERT_EQUAL_INT(STOP_MAINS_SIGNAL, check(m, sampleAt(100.0f), true, 0.5f, false));
+}
+
+void test_no_start_without_mains_signal(void) {
+    s_pulses = 0;
+    SafetyMonitor m;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, check(m, sampleAt(25.0f), false, 0.0f, false));
+    TEST_ASSERT_FALSE(m.canStart());
+    check(m, sampleAt(25.0f), false);
+    TEST_ASSERT_TRUE(m.canStart());
+    for (int i = 0; i < 5; i++)
+        TEST_ASSERT_EQUAL_INT(STOP_NONE, check(m, sampleAt(25.0f), false, 0.0f, false));
+    TEST_ASSERT_FALSE(m.canStart());
+}
+
+// --- Stuck heater ---
+void test_stuck_heater_is_detected_when_idle_and_held_until_cooling(void) {
+    SafetyMonitor m;
+    float t1 = 25.0f, t2 = 25.0f, elapsed = 0.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK,
+                          simulate(m, t1, t2, 1.0f, 1.0f, 0.0f, false, 200.0f, &elapsed));
+    TEST_ASSERT_TRUE(elapsed < 85.0f);
+    TEST_ASSERT_FALSE(m.canStart());
+    TEST_ASSERT_FALSE(m.canAcknowledge());
+    // A steady temperature or a lost sensor does not prove that the heater is off
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK, check(m, sampleAt(t1), false));
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK, check(m, sampleAt(0.0f, true), false));
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, check(m, sampleAt(t1 - 6.0f), false));
+    TEST_ASSERT_TRUE(m.canAcknowledge());
+}
+
+void test_stored_heat_after_switching_off_is_not_a_stuck_heater(void) {
+    SafetyMonitor m;
+    float t1 = 150.0f, t2 = 150.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 1.0f, 1.0f, 1.0f, true, 60.0f));
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.8f, 0.8f, 0.0f, true, 50.0f));
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, -0.5f, -0.5f, 0.0f, true, 120.0f));
+}
+
+void test_slow_warming_when_idle_is_not_a_stuck_heater(void) {
+    SafetyMonitor m;
+    float t1 = 15.0f, t2 = 15.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.02f, 0.02f, 0.0f, false, 1800.0f));
+}
+
+void test_commanded_heating_is_not_a_stuck_heater(void) {
+    SafetyMonitor m;
+    float t1 = 25.0f, t2 = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 1.0f, 1.0f, 0.3f, true, 200.0f));
+}
+
+// --- No heating ---
+void test_full_power_without_rise_stops(void) {
+    SafetyMonitor m;
+    float t1 = 25.0f, t2 = 25.0f, elapsed = 0.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING,
+                          simulate(m, t1, t2, 0.0f, 0.0f, 1.0f, true, 200.0f, &elapsed));
+    TEST_ASSERT_TRUE(elapsed > 55.0f && elapsed < 65.0f);
+}
+
+void test_one_detached_sensor_stops(void) {
+    SafetyMonitor first, second;
+    float a = 25.0f, b = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING, simulate(first, a, b, 0.0f, 0.5f, 1.0f, true, 70.0f));
+    a = b = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING, simulate(second, a, b, 0.5f, 0.0f, 1.0f, true, 70.0f));
+}
+
+void test_sensor_that_falls_off_a_hot_oven_stops(void) {
+    SafetyMonitor m;
+    float t1 = 240.0f, t2 = 240.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING, simulate(m, t1, t2, 0.0f, -0.3f, 1.0f, true, 70.0f));
+}
+
+void test_oven_at_its_power_limit_keeps_running(void) {
+    SafetyMonitor m;
+    float t1 = 240.0f, t2 = 235.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.02f, 0.0f, 1.0f, true, 300.0f));
+}
+
+void test_holding_temperature_keeps_running(void) {
+    SafetyMonitor m;
+    float t1 = 150.0f, t2 = 150.0f;
+    for (int i = 0; i < 60; i++) {
+        // Power switches between full and zero around the setpoint
+        TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.0f, 0.0f, 1.0f, true, 6.0f));
+        TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.0f, 0.0f, 0.0f, true, 2.0f));
+    }
 }
 
 int main(void) {
@@ -343,5 +475,16 @@ int main(void) {
     RUN_TEST(test_sensor_fault_stops_run_but_only_blocks_start_when_idle);
     RUN_TEST(test_no_start_before_first_sample);
     RUN_TEST(test_overtemp_stop_holds_until_cooled_with_valid_reading);
+    RUN_TEST(test_lost_mains_signal_stops_run_within_a_second);
+    RUN_TEST(test_no_start_without_mains_signal);
+    RUN_TEST(test_stuck_heater_is_detected_when_idle_and_held_until_cooling);
+    RUN_TEST(test_stored_heat_after_switching_off_is_not_a_stuck_heater);
+    RUN_TEST(test_slow_warming_when_idle_is_not_a_stuck_heater);
+    RUN_TEST(test_commanded_heating_is_not_a_stuck_heater);
+    RUN_TEST(test_full_power_without_rise_stops);
+    RUN_TEST(test_one_detached_sensor_stops);
+    RUN_TEST(test_sensor_that_falls_off_a_hot_oven_stops);
+    RUN_TEST(test_oven_at_its_power_limit_keeps_running);
+    RUN_TEST(test_holding_temperature_keeps_running);
     return UNITY_END();
 }

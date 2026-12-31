@@ -10,8 +10,9 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # Dual-core operation at 240 MHz
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# Watchdogs. Reset on task timeout is added with plan item S10.
+# Watchdogs. A task that hangs resets the controller.
 CONFIG_ESP_INT_WDT=y
 CONFIG_ESP_TASK_WDT_EN=y
 CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+CONFIG_ESP_TASK_WDT_PANIC=y

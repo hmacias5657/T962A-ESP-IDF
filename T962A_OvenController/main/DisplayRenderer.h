@@ -28,7 +28,7 @@ public:
     void renderCalibInfo(int recipeIdx, int recipeCount, const ReflowRecipe* recipes,
                          const float* heatRates, const float* coolRates, uint32_t heatDeadTimeMs,
                          uint32_t coolDeadTimeMs, int page);
-    void renderEstop(bool tooHot);
+    void renderEstop(const char* reason, const char* line1, const char* line2);
     void renderMessage(const char* msg);
     void setUseFahrenheit(bool useF) {
         _useFahrenheit = useF;

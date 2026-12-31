@@ -13,7 +13,8 @@ These problems are known in the current development version. v1.11.0 and earlier
 | Area | What happens now |
 |------|------------------|
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
-| Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. If your board has a different offset, change `TC_AMP_OFFSET_V` in `main/Config.h`. Compare the readings with a separate thermometer. |
+| Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
+| Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
 | Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
 | Peak hold | The heater switches off when the hold period starts. |
 | Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
@@ -63,7 +64,17 @@ For ESP32-WROOM-32 development boards. All signals are 3.3V.
 - **F3 is on the BOOT pin.** Do not hold F3 (or the board's BOOT button) while switching on, or the ESP32 starts in programming mode and the display stays blank. Switch off and on again to recover.
 - **LCD D7 is on GPIO 12, which must be low at power-up.** Before connecting the ESP32, power the display and measure D7 against GND. It must not be pulled high. Connect the display's R/W pin to GND so that it never drives the data lines.
 - **System fan:** connect it directly to its supply so that it always runs. The controller does not switch it.
-- **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V.
+- **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V, not 5V: the ESP32 inputs do not tolerate 5V. Connect the ADS1015 ADDR pin to GND, which selects the address 0x48 that the firmware uses.
+
+### Checking the thermocouple modules
+
+AD8495 boards differ in their output offset, and sellers often do not state it. Measure it before the first run, with the heater disconnected:
+
+1. Connect the thermocouple, power the board from 3.3V and wait until everything is at room temperature.
+2. Measure the voltage between the board's OUT and GND.
+3. Calculate the offset: voltage − 0.005 × room temperature in °C. For example, 1.36 V at 22°C gives 1.25 V, and 0.11 V gives 0 V.
+4. If it is not about 1.25 V, set `TC_AMP_OFFSET_V` in `main/Config.h` to the measured value and build again. Both boards must have the same offset. A wrong value of 0.05 V shifts all temperatures by 10°C.
+5. Check both sensors in boiling water or against a separate thermometer.
 
 ## Main Menu
 
@@ -162,18 +173,23 @@ Press **F3 (LEFT)** at any time to return to the calibration submenu.
 ## Safety Features
 
 ### Automatic Shutdown Triggers
-The system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. Temperatures are checked about five times a second. Sensor faults stop a run or calibration test; in the menus they only prevent starting one. See **Known Issues** for the current limits.
+The system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. Temperatures are checked about five times a second. Sensor faults and a missing mains signal stop a run or calibration test; in the menus they only prevent starting one. See **Known Issues** for the current limits.
 - **Over-temperature** (checked at all times, also in the menus): Either sensor exceeds 290°C
 - **Sensor fault**: Either sensor reads below 5°C (indicates TC disconnect)
 - **Spatial delta**: Temperature difference between TC1 and TC2 exceeds 45°C
-- **Hardware E-STOP**: Dedicated E-STOP button pressed
+- **Heater stuck on** (checked at all times, also in the menus): The temperature rises by 20°C within a minute although the heater has been off for at least a minute. The controller cannot switch off a failed SSR. **Disconnect mains power.**
+- **Temperature not rising**: The heater runs at full power for a minute, but a sensor rises by less than 5°C. Above 200°C, only a drop of more than 10°C counts. This indicates a detached sensor or a heater that does not work
+- **No mains signal**: No zero-crossing pulses for half a second during a run. Without them the outputs cannot be switched correctly
+- **Controller restarted**: The firmware crashed or stopped responding for 5 seconds, and the watchdog restarted it. The run is not resumed
+- **E-STOP**: Dedicated E-STOP button pressed
 
 ### E-STOP Recovery
 1. Resolve the fault condition (over-temp, sensor fault, etc.)
-2. The display shows "EMERGENCY STOP / Over-temp or Fault / Press SELECT to acknowledge"
+2. The display shows "EMERGENCY STOP", the reason, and "Press SELECT to acknowledge"
 3. Press **S (SELECT)** to acknowledge, reset PID, and return to main menu
 4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 280°C. If the sensors fail while the oven is too hot, restore them first
-5. If a sensor is still faulty, starting a run shows "Cannot start: sensors"
+5. After "HEATER STUCK ON", disconnect mains power. You can acknowledge once the temperature has started to fall
+6. If a problem remains, starting a run shows the reason, for example "Cannot start: sensors" or "Cannot start: no mains"
 
 ## Display Screens
 
@@ -282,7 +298,7 @@ Thermocouple offsets (TC1 and TC2) are stored in NVS and applied automatically a
 3. Offsets can currently only be changed in the source (`g_settings.tc1Offset` / `g_settings.tc2Offset`)
 
 ### Sensor Check
-If a run stops with "Over-temp / Fault":
+If a run stops with "Sensor fault" or "Temperature not rising":
 - Verify K-type thermocouple connections to the ADS1015
 - Check for open circuits or damaged TC wires
 - Ensure ADS1015 power (3.3V) is stable
@@ -297,7 +313,9 @@ If a run stops with "Over-temp / Fault":
 | Run stops at once with a fault | TC2 missing, or converter not responding | Check both thermocouples and the ADS1015 wiring and power |
 | Temp reads erratic | Noise on I2C lines | Shorter wires, add pull-ups |
 | Oven not heating | SSR wiring or ZC signal | Check SSR gate and zero-cross wiring |
-| Cycle stops early | E-STOP triggered | Check for over-temp or sensor fault |
+| Cycle stops early | A safety check stopped it | The stop screen shows the reason; see **Safety Features** |
+| "Cannot start: no mains" | No zero-crossing pulses | Check the mains supply and the detector wiring to GPIO 4 |
+| "Controller restarted" | The firmware crashed or stopped responding | Connect the serial monitor to see the cause before using the oven again |
 | Buzzer constant | Known issue after a cycle or E-STOP | Restart the controller |
 | Recipe won't save | 10 recipes already stored, or NVS corrupted | Edit an existing recipe. If NVS is corrupted, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
 | Recipes or settings missing after a firmware update | Partition layout changed after v1.11.0 | Enter them again |

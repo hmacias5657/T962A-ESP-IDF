@@ -18,6 +18,7 @@ static portMUX_TYPE s_outputLock = portMUX_INITIALIZER_UNLOCKED;
 
 volatile bool BresenhamPID::_estopped = false;
 volatile int BresenhamPID::_zcCount = 0;
+volatile uint32_t BresenhamPID::_zcTotal = 0;
 volatile int BresenhamPID::_heaterOnCycles = 0;
 volatile int BresenhamPID::_coolingOnCycles = 0;
 volatile bool BresenhamPID::_zcFlag = false;
@@ -42,6 +43,9 @@ BresenhamPID::BresenhamPID()
       _dFiltered(0.0f) {}
 
 void BresenhamPID::init() {
+    // Set the level first, so that the pins are low from the moment they become outputs
+    gpio_set_level(PIN_SSR_GATE, 0);
+    gpio_set_level(PIN_COOLING_FAN_SSR, 0);
     gpio_config_t ssr_io = {
         .pin_bit_mask = (1ULL << PIN_SSR_GATE) | (1ULL << PIN_COOLING_FAN_SSR),
         .mode = GPIO_MODE_OUTPUT,
@@ -50,8 +54,6 @@ void BresenhamPID::init() {
         .intr_type = GPIO_INTR_DISABLE,
     };
     gpio_config(&ssr_io);
-    gpio_set_level(PIN_SSR_GATE, 0);
-    gpio_set_level(PIN_COOLING_FAN_SSR, 0);
 
     gpio_config_t zc_io = {
         .pin_bit_mask = (1ULL << PIN_ZC_INTERRUPT),
@@ -208,6 +210,7 @@ void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
         }
     }
     portENTER_CRITICAL_ISR(&s_outputLock);
+    _zcTotal = _zcTotal + 1;
     int zc = _zcCount + 1;
     _zcCount = zc;
     if (_zcCount >= BRESENHAM_CYCLES) {
@@ -272,4 +275,12 @@ float BresenhamPID::getLineFrequency() {
 
 uint32_t BresenhamPID::getPidIntervalMs() {
     return (getHalfCycleUs() * BRESENHAM_CYCLES) / 1000;
+}
+
+uint32_t BresenhamPID::getZeroCrossCount() {
+    return _zcTotal;
+}
+
+float BresenhamPID::getHeaterDuty() {
+    return (float)_heaterOnCycles / BRESENHAM_CYCLES;
 }

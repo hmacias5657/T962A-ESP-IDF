@@ -37,6 +37,10 @@ public:
     static uint32_t getHalfCycleUs();
     static float getLineFrequency();
     static uint32_t getPidIntervalMs();
+    // Running count of mains half-cycles, used to notice a lost signal
+    static uint32_t getZeroCrossCount();
+    // Duty in use now (0..1), including zero after a stop
+    static float getHeaterDuty();
 
 private:
     float _kp, _ki, _kd;
@@ -56,6 +60,7 @@ private:
     static volatile bool _estopped;
 
     static volatile int _zcCount;
+    static volatile uint32_t _zcTotal;
     static volatile int _heaterOnCycles;
     static volatile int _coolingOnCycles;
     static volatile bool _zcFlag;

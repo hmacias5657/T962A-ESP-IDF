@@ -58,6 +58,24 @@
 #define OVERTEMP_C 290.0f         // either sensor, unfiltered
 #define OVERTEMP_RELEASE_C 280.0f // an over-temperature stop can be acknowledged below this
 
+// The values below are estimates. Check them on the oven (Todo.md, H2 and H4).
+#define MAINS_LOST_MS 500 // no zero-crossing pulse for this long
+// Heater off, but the temperature rises by STUCK_RISE_C within the window. Stored heat still
+// raises it just after switching off, so the check starts later.
+#define STUCK_SETTLE_MS 60000
+#define STUCK_WINDOW_MS 60000
+#define STUCK_RISE_C 20.0f
+#define STUCK_RELEASE_DROP_C 5.0f
+// Heater at full power, but a sensor does not follow
+#define NO_HEATING_MIN_DUTY 0.9f
+#define NO_HEATING_WINDOW_MS 60000
+#define NO_HEATING_RISE_C 5.0f
+#define NO_HEATING_HOT_C 200.0f
+#define NO_HEATING_HOT_DROP_C 10.0f
+
+// Resets the controller if a task hangs. The SSR pull-down resistors then keep the outputs off.
+#define WATCHDOG_TIMEOUT_MS 5000
+
 // Setpoint range. The margin below OVERTEMP_C leaves room for overshoot and for the difference
 // between the two sensors, because control uses their average.
 #define MIN_SETPOINT_C 25.0f

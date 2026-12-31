@@ -12,6 +12,8 @@
 #include "nvs.h"
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
 
 #include "Config.h"
 #include "SharedData.h"
@@ -42,6 +44,7 @@ static SystemSettings g_settings;
 static ReflowRecipe g_recipes[MAX_RECIPES];
 static int32_t g_recipeCount = 0;
 static SystemState g_systemState = STATE_MENU;
+static volatile StopReason g_stopReason = STOP_NONE; // shown on the stop screen
 static MenuScreen g_menuScreen = MENU_MAIN;
 static float g_tempHistory[480];
 static uint32_t g_tempHistoryCount = 0;
@@ -641,6 +644,61 @@ static void runStep(const TemperatureData& temps) {
     }
 }
 
+static const char* stopReasonText(StopReason reason) {
+    switch (reason) {
+        case STOP_RESTART:
+            return "Controller restarted";
+        case STOP_BUTTON:
+            return "E-STOP pressed";
+        case STOP_SENSOR:
+            return "Sensor fault";
+        case STOP_MAINS_SIGNAL:
+            return "No mains signal";
+        case STOP_NO_HEATING:
+            return "Temperature not rising";
+        case STOP_OVERTEMP:
+            return "Over-temperature";
+        case STOP_HEATER_STUCK:
+            return "HEATER STUCK ON";
+        default:
+            return "Stopped";
+    }
+}
+
+// Works even if a local sdkconfig predates the watchdog settings in sdkconfig.defaults
+static void initWatchdog() {
+    esp_task_wdt_config_t cfg = {};
+    cfg.timeout_ms = WATCHDOG_TIMEOUT_MS;
+    cfg.idle_core_mask = (1 << 0) | (1 << 1);
+    cfg.trigger_panic = true;
+    esp_err_t err = esp_task_wdt_reconfigure(&cfg);
+    if (err == ESP_ERR_INVALID_STATE)
+        err = esp_task_wdt_init(&cfg);
+    ESP_ERROR_CHECK(err);
+}
+
+// True if the previous run of the firmware ended in a crash or a watchdog reset
+static bool restartedAfterFailure() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_PANIC:
+        case ESP_RST_INT_WDT:
+        case ESP_RST_TASK_WDT:
+        case ESP_RST_WDT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Waits for the next period. After an overrun it still waits one tick and restarts the schedule,
+// because a task that never blocks would starve the idle task and trigger the watchdog.
+static void waitForPeriod(TickType_t& lastWake, TickType_t period) {
+    if (xTaskDelayUntil(&lastWake, period) == pdFALSE) {
+        vTaskDelay(1);
+        lastWake = xTaskGetTickCount();
+    }
+}
+
 // Core 0 task: samples and checks the temperatures in every state, and runs one control step per
 // PID interval (~2.0-2.6s) while a run or calibration test is active. Only this task uses I2C.
 static void controlTask(void* pvParameters) {
@@ -649,21 +707,32 @@ static void controlTask(void* pvParameters) {
     g_prevStage = STAGE_IDLE;
     g_prevZone = -1;
     uint32_t sample = 0; // position within the PID interval
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     while (1) {
+        esp_task_wdt_reset();
         const SystemState state = g_systemState;
         const bool active =
             state == STATE_RUNNING || state == STATE_BAKING || state == STATE_CALIB_TEST;
 
         TemperatureData temps = g_tempReader.readSensors();
 
-        if (g_safety.update(temps, active) && !g_pid.isEstopped()) {
+        SafetyInputs in = {};
+        in.active = active;
+        in.nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+        in.heaterDuty = g_pid.getHeaterDuty();
+        in.mainsPulses = g_pid.getZeroCrossCount();
+        const StopReason reason = g_safety.update(temps, in);
+
+        // Also reports a more serious problem found while already stopped, such as a heater that
+        // stays on after the E-STOP.
+        if (reason != STOP_NONE && (!g_pid.isEstopped() || reason > g_stopReason)) {
             g_pid.emergencyStop();
+            g_stopReason = reason;
             g_buzzer.play(BUZZER_ESTOP_ALARM);
             g_systemState = STATE_ESTOP;
-            ESP_LOGE(TAG, "Stopped: %s, max=%.1f avg=%.1f delta=%.1f",
-                     temps.overTemp ? "over-temperature" : "sensor fault", temps.maxTemp, temps.avg,
-                     temps.delta);
+            ESP_LOGE(TAG, "Stopped: %s, max=%.1f avg=%.1f delta=%.1f", stopReasonText(reason),
+                     temps.maxTemp, temps.avg, temps.delta);
         }
 
         if (!active || g_pid.isEstopped()) {
@@ -684,7 +753,7 @@ static void controlTask(void* pvParameters) {
         // Split the interval so that the rounded sample periods add up to exactly one interval
         const uint32_t total = pdMS_TO_TICKS(g_pid.getPidIntervalMs());
         const uint32_t n = SAMPLES_PER_PID_INTERVAL;
-        vTaskDelayUntil(&lastWake, total * (sample + 1) / n - total * sample / n);
+        waitForPeriod(lastWake, total * (sample + 1) / n - total * sample / n);
     }
 }
 
@@ -701,12 +770,17 @@ static void uiTask(void* pvParameters) {
     // Recipe edit: 0=preheat, 1=soak, 2=peak, 3=ramp, 4=soakTime, 5=reflow, 6=hold, 7=fineTune
     static const int RECIPE_FIELD_COUNT = 8;
 
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+
     while (1) {
+        esp_task_wdt_reset();
         g_buttons.update();
         g_buzzer.update();
 
         if (g_buttons.isPressed(PIN_ESTOP)) {
             g_pid.emergencyStop();
+            if (g_stopReason < STOP_BUTTON)
+                g_stopReason = STOP_BUTTON;
             g_buzzer.play(BUZZER_ESTOP_ALARM);
             g_buttons.clearPress(PIN_ESTOP);
         }
@@ -739,8 +813,8 @@ static void uiTask(void* pvParameters) {
                 if (blockedPasses > 0) {
                     blockedPasses--;
                     g_buttons.clearAllPresses();
-                    g_display.renderMessage(g_safety.canAcknowledge() ? "Cannot start: sensors"
-                                                                      : "Cannot start: too hot");
+                    const char* blockedBy = g_safety.startBlockedBy();
+                    g_display.renderMessage(blockedBy ? blockedBy : "Ready to start");
                     break;
                 }
                 switch (g_menuScreen) {
@@ -1261,14 +1335,24 @@ static void uiTask(void* pvParameters) {
                 break;
 
             case STATE_ESTOP:
-                g_display.renderEstop(!g_safety.canAcknowledge());
+                if (g_safety.canAcknowledge()) {
+                    g_display.renderEstop(stopReasonText(g_stopReason), "Press SELECT to",
+                                          "acknowledge.");
+                } else if (g_stopReason == STOP_HEATER_STUCK) {
+                    g_display.renderEstop(stopReasonText(g_stopReason), "Disconnect mains power!",
+                                          "Then let oven cool.");
+                } else {
+                    g_display.renderEstop(stopReasonText(g_stopReason), "Too hot. Wait for",
+                                          "oven to cool.");
+                }
                 if (!g_safety.canAcknowledge()) {
-                    // Still too hot. Presses made now must not count once it has cooled down.
+                    // Not cooled down yet. Presses made now must not count once it has cooled down.
                     g_buttons.clearPress(PIN_BTN_S_SELECT);
                 } else if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                     g_pid.reset();
                     g_systemState = STATE_MENU;
                     g_menuScreen = MENU_MAIN;
+                    g_stopReason = STOP_NONE;
                     g_pid.clearEmergencyStop();
                     g_buttons.clearPress(PIN_BTN_S_SELECT);
                 }
@@ -1278,13 +1362,21 @@ static void uiTask(void* pvParameters) {
                 break;
         }
 
-        vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(30));
+        waitForPeriod(lastWake, pdMS_TO_TICKS(30));
     }
 }
 
 extern "C" void app_main() {
     ESP_LOGI(TAG, "OvenController v%d.%d.%d starting...", FIRMWARE_VERSION_MAJOR,
              FIRMWARE_VERSION_MINOR, FIRMWARE_VERSION_PATCH);
+
+    // First of all, so that both outputs are off during the rest of the startup
+    g_pid.init();
+    if (restartedAfterFailure()) {
+        ESP_LOGE(TAG, "Restarted after a failure, reset reason %d", (int)esp_reset_reason());
+        g_pid.emergencyStop();
+        g_stopReason = STOP_RESTART;
+    }
 
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -1309,7 +1401,6 @@ extern "C" void app_main() {
 
     g_tempReader.init(bus_handle);
 
-    g_pid.init();
     g_buttons.init();
     g_buzzer.init();
 
@@ -1345,9 +1436,7 @@ extern "C" void app_main() {
 
     g_telemetryQueue = xQueueCreate(1, sizeof(ThermalTelemetry));
 
-    xTaskCreatePinnedToCore(controlTask, "control", 4096, NULL, 3, NULL, 0);
-    xTaskCreatePinnedToCore(uiTask, "ui", 8192, NULL, 1, NULL, 1);
-
+    // Before the tasks start, because the UI task draws at once
     g_display.init();
     {
         char verBuf[24];
@@ -1356,6 +1445,14 @@ extern "C" void app_main() {
         float lf = g_pid.getLineFrequency();
         g_display.splash(verBuf, lf);
         ESP_LOGI(TAG, "Splash: v%s, %.1f Hz", verBuf, lf);
+    }
+    vTaskDelay(pdMS_TO_TICKS(1000)); // keep the splash screen readable
+
+    initWatchdog();
+    if (xTaskCreatePinnedToCore(controlTask, "control", 4096, NULL, 3, NULL, 0) != pdPASS ||
+        xTaskCreatePinnedToCore(uiTask, "ui", 8192, NULL, 1, NULL, 1) != pdPASS) {
+        ESP_LOGE(TAG, "Cannot create tasks");
+        abort();
     }
 
     ESP_LOGI(TAG, "Startup complete, calibSeq=%lu", (unsigned long)g_calibSeq);

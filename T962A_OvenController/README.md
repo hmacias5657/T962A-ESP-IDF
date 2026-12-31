@@ -37,7 +37,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Cooldown: heater forced off during cooldown stage
 - NVS persistence: 10 recipes, per-zone gains, settings, calibration, sequence tracking
 - Post-build auto-versioning: `rename_firmware.py` runs automatically during `idf.py build`
-- Safety: over-temp (290°C), sensor fault (<5°C), spatial delta (>45°C), HW E-STOP
+- Safety: over-temp (290°C), sensor fault (<5°C), spatial delta (>45°C), stuck heater, missing temperature rise, lost mains signal, watchdog, E-STOP
 - Buzzer patterns for transitions, completion, errors, E-STOP
 
 ## Project Structure
