@@ -22,6 +22,7 @@
 #include "SafetyMonitor.h"
 #include "ProfileEngine.h"
 #include "RecipeRecord.h"
+#include "RecipeList.h"
 #include "TempHistory.h"
 #include "AITuner.h"
 #include "DisplayRenderer.h"
@@ -58,6 +59,10 @@ static uint32_t g_calibSeq = 0;
 static int s_menuCursor = 0;
 static int s_recipeCursor = 0;
 static int s_recipeField = 0;
+static int s_editIndex = -1; // recipe being changed, or -1 for a new one
+static int s_actionCursor = 0;
+static int s_namePosition = 0;
+static int s_offsetField = 0;
 static int s_settingsField = 0;
 static int s_bakeField = 0;
 static int s_listAction = 0;
@@ -264,6 +269,15 @@ static void saveSettings() {
         if (err == ESP_OK)
             keep(nvs_set_i32(nvs, "recipeCount", g_recipeCount));
         keep(nvs_commit(nvs));
+        if (err == ESP_OK) {
+            // Remove what deleted recipes left behind. A missing key is fine.
+            for (int r = g_recipeCount; r < MAX_RECIPES; r++) {
+                char key[16];
+                snprintf(key, sizeof(key), "rec%d", r);
+                nvs_erase_key(nvs, key);
+            }
+            keep(nvs_commit(nvs));
+        }
         nvs_close(nvs);
     }
     if (err != ESP_OK) {
@@ -386,29 +400,6 @@ static void applyCalibToAllRecipes(const float* heatRates) {
     }
     if (appliedCount > 0) {
         ESP_LOGI(TAG, "Calibrated %d recipes (seq=%lu)", appliedCount, (unsigned long)g_calibSeq);
-    }
-}
-
-static const char* stopReasonText(StopReason reason) {
-    switch (reason) {
-        case STOP_RESTART:
-            return "Controller restarted";
-        case STOP_BUTTON:
-            return "E-STOP pressed";
-        case STOP_SENSOR:
-            return "Sensor fault";
-        case STOP_MAINS_SIGNAL:
-            return "No mains signal";
-        case STOP_NO_HEATING:
-            return "Temperature not rising";
-        case STOP_TOO_SLOW:
-            return "Temperature not reached";
-        case STOP_OVERTEMP:
-            return "Over-temperature";
-        case STOP_HEATER_STUCK:
-            return "HEATER STUCK ON";
-        default:
-            return "Stopped";
     }
 }
 
@@ -755,9 +746,12 @@ static void uiTask(void* pvParameters) {
                                     }
                                     break;
                                 case 1: {
+                                    if (g_recipeCount >= MAX_RECIPES) {
+                                        g_message = "Recipe list full!";
+                                        break;
+                                    }
                                     ReflowRecipe r = ReflowRecipe();
-                                    snprintf(r.name, MAX_RECIPE_NAME_LEN, "New%d",
-                                             (int)(g_recipeCount + 1));
+                                    makeNewRecipeName(g_recipes, g_recipeCount, r.name);
                                     r.preheatTemp = 150.0f;
                                     r.soakTemp = 180.0f;
                                     r.peakTemp = 220.0f;
@@ -770,6 +764,7 @@ static void uiTask(void* pvParameters) {
                                     AITuner::setDefaultGains(r);
                                     ensureRecipeGainsFromCalib(r);
                                     s_editRecipe = r;
+                                    s_editIndex = -1;
                                     s_recipeField = 0;
                                     g_menuScreen = MENU_RECIPE_EDIT;
                                     break;
@@ -826,13 +821,72 @@ static void uiTask(void* pvParameters) {
                                     startRun(g_recipes[s_recipeCursor], STATE_RUNNING,
                                              s_recipeCursor);
                                 } else {
-                                    s_editRecipe = g_recipes[s_recipeCursor];
-                                    s_recipeField = 0;
-                                    g_menuScreen = MENU_RECIPE_EDIT;
+                                    s_editIndex = s_recipeCursor;
+                                    s_actionCursor = 0;
+                                    g_menuScreen = MENU_RECIPE_ACTIONS;
                                 }
                             }
                         }
                         g_display.renderRecipeList(g_recipes, g_recipeCount, s_recipeCursor);
+                        break;
+                    case MENU_RECIPE_ACTIONS:
+                        if (g_buttons.isPressed(PIN_BTN_F1_UP))
+                            s_actionCursor = (s_actionCursor + 2) % 3;
+                        if (g_buttons.isPressed(PIN_BTN_F2_DOWN))
+                            s_actionCursor = (s_actionCursor + 1) % 3;
+                        if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
+                            g_menuScreen = MENU_RECIPE_LIST;
+                        } else if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
+                            s_editRecipe = g_recipes[s_editIndex];
+                            if (s_actionCursor == 0) {
+                                s_recipeField = 0;
+                                g_menuScreen = MENU_RECIPE_EDIT;
+                            } else if (s_actionCursor == 1) {
+                                padName(s_editRecipe.name);
+                                s_namePosition = 0;
+                                g_menuScreen = MENU_RECIPE_RENAME;
+                            } else {
+                                g_menuScreen = MENU_RECIPE_DELETE;
+                            }
+                        }
+                        g_buttons.clearAllPresses();
+                        g_display.renderRecipeActions(g_recipes[s_editIndex].name, s_actionCursor);
+                        break;
+                    case MENU_RECIPE_RENAME: {
+                        char& letter = s_editRecipe.name[s_namePosition];
+                        if (g_buttons.isPressed(PIN_BTN_F1_UP))
+                            letter = stepNameChar(letter, 1);
+                        if (g_buttons.isPressed(PIN_BTN_F2_DOWN))
+                            letter = stepNameChar(letter, -1);
+                        if (g_buttons.isPressed(PIN_BTN_F4_RIGHT))
+                            s_namePosition = nextNamePosition(s_editRecipe.name, s_namePosition);
+                        if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
+                            g_menuScreen = MENU_RECIPE_ACTIONS;
+                        } else if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
+                            const char* problem = renameRecipe(g_recipes, g_recipeCount,
+                                                               s_editIndex, s_editRecipe.name);
+                            if (problem) {
+                                g_message = problem; // the editor stays open
+                            } else {
+                                saveSettings();
+                                g_menuScreen = MENU_RECIPE_LIST;
+                            }
+                        }
+                        g_buttons.clearAllPresses();
+                        g_display.renderRename(s_editRecipe.name, s_namePosition);
+                        break;
+                    }
+                    case MENU_RECIPE_DELETE:
+                        g_display.renderDeleteRecipe(g_recipes[s_editIndex].name);
+                        if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
+                            g_menuScreen = MENU_RECIPE_ACTIONS;
+                        } else if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
+                            if (removeRecipe(g_recipes, g_recipeCount, s_editIndex))
+                                saveSettings();
+                            s_recipeCursor = 0;
+                            g_menuScreen = g_recipeCount > 0 ? MENU_RECIPE_LIST : MENU_MAIN;
+                        }
+                        g_buttons.clearAllPresses();
                         break;
                     case MENU_RECIPE_EDIT:
                         if (g_buttons.isPressed(PIN_BTN_F1_UP)) {
@@ -918,23 +972,14 @@ static void uiTask(void* pvParameters) {
                         }
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
-                            bool found = false;
-                            for (int i = 0; i < g_recipeCount; i++) {
-                                if (strcmp(g_recipes[i].name, s_editRecipe.name) == 0) {
-                                    g_recipes[i] = s_editRecipe;
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found && g_recipeCount < MAX_RECIPES) {
-                                g_recipes[g_recipeCount] = s_editRecipe;
+                            if (s_editIndex < 0 && g_recipeCount < MAX_RECIPES) {
+                                s_editIndex = g_recipeCount;
                                 g_recipeCount++;
-                                found = true;
                             }
-                            if (found)
+                            if (s_editIndex >= 0) {
+                                g_recipes[s_editIndex] = s_editRecipe;
                                 saveSettings();
-                            else
-                                g_message = "Recipe list full!";
+                            }
                             g_menuScreen = MENU_MAIN;
                         }
                         g_display.renderRecipeEdit(s_editRecipe, s_recipeField);
@@ -1039,6 +1084,7 @@ static void uiTask(void* pvParameters) {
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
                             if (s_calibMenuCursor == 0) {
+                                s_offsetField = 0;
                                 g_menuScreen = MENU_CALIBRATION;
                             } else if (s_calibMenuCursor == 1) {
                                 if (g_recipeCount > 0) {
@@ -1054,17 +1100,28 @@ static void uiTask(void* pvParameters) {
                         g_display.renderCalibSubmenu(s_calibMenuCursor);
                         break;
 
-                    case MENU_CALIBRATION:
-                        if (g_buttons.anyPressed()) {
+                    case MENU_CALIBRATION: {
+                        // Changes apply at once, so that the reading can be compared with a
+                        // reference thermometer
+                        float& offset =
+                            s_offsetField == 0 ? g_settings.tc1Offset : g_settings.tc2Offset;
+                        if (g_buttons.isPressed(PIN_BTN_F1_UP))
+                            offset = fminf(offset + TC_OFFSET_STEP_C, MAX_TC_OFFSET_C);
+                        if (g_buttons.isPressed(PIN_BTN_F2_DOWN))
+                            offset = fmaxf(offset - TC_OFFSET_STEP_C, -MAX_TC_OFFSET_C);
+                        if (g_buttons.isPressed(PIN_BTN_S_SELECT))
+                            offset = 0.0f;
+                        g_tempReader.setCalibrationOffset(s_offsetField, offset);
+                        if (g_buttons.isPressed(PIN_BTN_F4_RIGHT))
+                            s_offsetField = 1 - s_offsetField;
+                        if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
+                            saveSettings();
                             g_menuScreen = MENU_CALIB_SUBMENU;
-                            g_buttons.clearPress(PIN_BTN_F1_UP);
-                            g_buttons.clearPress(PIN_BTN_F2_DOWN);
-                            g_buttons.clearPress(PIN_BTN_F3_LEFT);
-                            g_buttons.clearPress(PIN_BTN_F4_RIGHT);
-                            g_buttons.clearPress(PIN_BTN_S_SELECT);
                         }
-                        g_display.renderCalibration();
+                        g_buttons.clearAllPresses();
+                        g_display.renderOffsets(g_settings, g_lastTemps, s_offsetField);
                         break;
+                    }
 
                     case MENU_CALIB_RECIPE_LIST:
                         if (g_buttons.isPressed(PIN_BTN_F1_UP)) {

@@ -71,15 +71,31 @@ struct gpio_config_t {
 typedef void (*gpio_isr_handler_t)(void* arg);
 
 // Stub functions
-static inline int gpio_config(const gpio_config_t*) { return 0; }
+// Pins configured as outputs. As in ESP-IDF, a mask with a pin that does not exist is rejected.
+inline uint64_t g_stubGpioOutputs = 0;
+static inline int gpio_config(const gpio_config_t* config) {
+    if (config->pin_bit_mask == 0 || config->pin_bit_mask >> 40)
+        return 0x102; // ESP_ERR_INVALID_ARG
+    if (config->mode == GPIO_MODE_OUTPUT)
+        g_stubGpioOutputs |= config->pin_bit_mask;
+    return 0;
+}
+// Called before each change of an output, so tests can simulate a connected device
+inline void (*g_stubGpioHook)(gpio_num_t pin, uint32_t level) = nullptr;
 // Last level written to each pin, so tests can check the outputs
 inline uint32_t g_stubGpioLevel[40] = {};
 static inline int gpio_set_level(gpio_num_t pin, uint32_t level) {
+    if (pin < 0 || pin >= 40)
+        return 0x102; // ESP_ERR_INVALID_ARG
+    if (g_stubGpioHook)
+        g_stubGpioHook(pin, level);
     g_stubGpioLevel[pin] = level;
     return 0;
 }
-static inline int gpio_get_level(gpio_num_t) { return 0; }
+static inline int gpio_get_level(gpio_num_t pin) { return (int)g_stubGpioLevel[pin]; }
 static inline int gpio_install_isr_service(int) { return 0; }
 static inline int gpio_isr_handler_add(gpio_num_t, gpio_isr_handler_t, void*) { return 0; }
 static inline int gpio_isr_handler_remove(gpio_num_t) { return 0; }
 static inline int gpio_set_direction(gpio_num_t, int) { return 0; }
+#define GPIO_PULLUP_ONLY 0
+static inline int gpio_set_pull_mode(gpio_num_t, int) { return 0; }

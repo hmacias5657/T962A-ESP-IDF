@@ -3,7 +3,6 @@
 #include "SharedData.h"
 #include "Config.h"
 #include <stdint.h>
-#define U8X8_USE_PINS
 #include "u8g2.h"
 
 class DisplayRenderer {
@@ -18,7 +17,10 @@ public:
     void renderRecipeEdit(const ReflowRecipe& recipe, int field);
     void renderSettings(const SystemSettings& settings, int field);
     void renderBakeSetup(const BakeSettings& bake, int field);
-    void renderCalibration();
+    void renderOffsets(const SystemSettings& settings, const TemperatureData& temps, int field);
+    void renderRecipeActions(const char* name, int cursor);
+    void renderRename(const char* name, int position);
+    void renderDeleteRecipe(const char* name);
     void renderCalibSubmenu(int cursor);
     void renderCalibTestRunning(bool isCooling, int zone, float temp, float maxRate, float curRate,
                                 uint32_t elapsedSec, const float* history, uint32_t historyCount);
@@ -43,6 +45,9 @@ private:
     const char* rateSuffix() const;
     void drawProgressBar(int x, int y, int w, int h, float pct);
     void drawTempGraph(const float* history, uint32_t count, float setpoint);
+    void drawRates(int y, const char* label, const float* rates);
+    void drawDelays(int y, uint32_t heatMs, uint32_t coolMs);
+    void drawRecipeName(int y, int index, int count, const char* name);
     void drawMenuText(int line, const char* text, bool selected);
     u8g2_t _display;
     char _buf[64];

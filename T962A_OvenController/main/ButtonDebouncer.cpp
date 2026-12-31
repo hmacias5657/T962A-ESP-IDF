@@ -12,6 +12,8 @@ ButtonDebouncer::ButtonDebouncer() {
         _buttons[i].currentState = true;
         _buttons[i].lastDebounceTime = 0;
         _buttons[i].pressed = false;
+        _buttons[i].repeatAt = 0;
+        _buttons[i].repeating = false;
     }
 }
 
@@ -32,8 +34,18 @@ void ButtonDebouncer::update() {
         if ((now - _buttons[i].lastDebounceTime) > DEBOUNCE_DELAY_MS) {
             if (reading && !_buttons[i].currentState) {
                 _buttons[i].pressed = true;
+                // Only UP and DOWN repeat. The other keys must be released first.
+                _buttons[i].repeating =
+                    _buttons[i].pin == PIN_BTN_F1_UP || _buttons[i].pin == PIN_BTN_F2_DOWN;
+                _buttons[i].repeatAt = now + REPEAT_DELAY_MS;
             }
             _buttons[i].currentState = reading;
+        }
+        if (!reading) {
+            _buttons[i].repeating = false;
+        } else if (_buttons[i].repeating && (int32_t)(now - _buttons[i].repeatAt) >= 0) {
+            _buttons[i].pressed = true;
+            _buttons[i].repeatAt = now + REPEAT_PERIOD_MS;
         }
         _buttons[i].lastState = reading;
     }

@@ -1,4 +1,3 @@
-#define U8X8_USE_PINS
 #include "u8x8.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
@@ -68,7 +67,7 @@ uint8_t u8x8_gpio_and_delay_esp32(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, vo
             };
             for (size_t i = 0; i < sizeof(indices)/sizeof(indices[0]); i++) {
                 int p = (int)u8x8_GetPinValue(u8x8, indices[i]);
-                if (p >= 0) pin_mask |= (1ULL << p);
+                if (p != U8X8_PIN_NONE) pin_mask |= (1ULL << p);
             }
             if (pin_mask) {
                 gpio_config_t io_conf = {
@@ -107,7 +106,7 @@ uint8_t u8x8_gpio_and_delay_esp32(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, vo
         default:
             if (msg >= U8X8_MSG_GPIO(0)) {
                 int pin = (int)u8x8_GetPinValue(u8x8, msg - U8X8_MSG_GPIO(0));
-                if (pin >= 0) {
+                if (pin != U8X8_PIN_NONE) {
                     gpio_set_level((gpio_num_t)pin, arg_int);
                 }
                 return 1;

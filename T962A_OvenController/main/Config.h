@@ -122,6 +122,7 @@
 #define MIN_BAKE_LIMIT_MIN 5
 #define MAX_BAKE_LIMIT_MIN 999
 #define MAX_TC_OFFSET_C 20.0f
+#define TC_OFFSET_STEP_C 0.5f
 
 #define NVS_CALIB_NAMESPACE "calib"
 

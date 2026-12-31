@@ -115,3 +115,26 @@ bool SafetyMonitor::checkNoHeating(const TemperatureData& t, const SafetyInputs&
     _fullRefTemp[1] = temp[1];
     return false;
 }
+
+const char* stopReasonText(StopReason reason) {
+    switch (reason) {
+        case STOP_RESTART:
+            return "Controller restarted";
+        case STOP_BUTTON:
+            return "E-STOP pressed";
+        case STOP_SENSOR:
+            return "Sensor fault";
+        case STOP_MAINS_SIGNAL:
+            return "No mains signal";
+        case STOP_NO_HEATING:
+            return "Temperature not rising";
+        case STOP_TOO_SLOW:
+            return "Temperature not reached";
+        case STOP_OVERTEMP:
+            return "Over-temperature";
+        case STOP_HEATER_STUCK:
+            return "HEATER STUCK ON";
+        default:
+            return "Stopped";
+    }
+}

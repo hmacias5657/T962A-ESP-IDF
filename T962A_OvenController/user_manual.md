@@ -17,15 +17,15 @@ These problems are known in the current development version. v1.11.0 and earlier
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
 | Temperature control | The gains were chosen on simulated ovens and still need checking on a real one. In simulation the peak was exceeded by up to 7°C. |
 | Fine-tuning | Not yet tried on a real oven, so it is off for new recipes. |
-| Settings | Thermocouple offsets cannot be adjusted from the menus. |
+| Display | The driver had faults that could stop the display from working at all. They are corrected and tested with a simulated display, but not yet on a real one. |
 
 ## Hardware Overview
 
 ### Front Panel Controls
 | Button | Function |
 |--------|----------|
-| F1 (UP) | Navigate up / increase value |
-| F2 (DOWN) | Navigate down / decrease value |
+| F1 (UP) | Navigate up / increase value; hold to repeat |
+| F2 (DOWN) | Navigate down / decrease value; hold to repeat |
 | F3 (LEFT) | Back / cancel; switches view during a run |
 | F4 (RIGHT) | Next field; switches view during a run |
 | S (SELECT/START) | Confirm selection / start reflow; press twice to stop a run |
@@ -77,10 +77,10 @@ AD8495 boards differ in their output offset, and sellers often do not state it. 
 On boot, the main menu displays:
 1. **Run Reflow** — select and start a reflow profile
 2. **Create Recipe** — create a new reflow profile
-3. **Edit Recipe** — modify an existing recipe
+3. **Edit Recipe** — change, rename or delete an existing recipe
 4. **Bake Mode** — simple constant-temperature bake/drying
 5. **Settings** — units, system config
-6. **Calibration** — TC offset, profile calibration test, and PID/calibration data viewer
+6. **Calibration** — thermocouple offsets, profile calibration test, and PID/calibration data viewer
 
 Use **F1 (UP)** and **F2 (DOWN)** to scroll. Press **S (SELECT)** to enter the highlighted item.
 
@@ -108,6 +108,16 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
 - **F3 (LEFT)** on any field: Cancel and return to main menu
 
 **About Fine-Tuning**: When enabled (ON), the controller judges each heating stage by its overshoot, mean error and oscillation, counted from when the temperature first reaches the setpoint. It adjusts the heater gains by 5–10% per run. The new gains are saved to the recipe only if the run completes. A bake is not tuned. Saving a new calibration replaces all fine-tuned gains.
+
+## Changing, Renaming or Deleting a Recipe
+
+Select **Edit Recipe**, choose a recipe and press **S (SELECT)**. Then choose:
+
+- **Edit values**: the same fields as for a new recipe.
+- **Rename**: **F1 (UP) / F2 (DOWN)** change the underlined letter, and **F4 (RIGHT)** moves to the next one. After the first empty position it returns to the start. Use spaces to remove letters at the end. **S** saves, **F3 (LEFT)** cancels. Names have up to 23 characters, and each name can be used only once.
+- **Delete**: press **S** to delete the recipe, or **F3 (LEFT)** to keep it. A deleted recipe cannot be restored.
+
+New recipes are named New1, New2 and so on.
 
 ## Running a Reflow Cycle
 
@@ -154,7 +164,7 @@ Press **F4 (RIGHT)** to move to the other setting, and **F3 (LEFT)** to save and
 
 Select **Calibration** from the main menu to open the calibration submenu with three options:
 
-1. **TC Offset Info** — information screen only; pressing S does not zero the offset in this version.
+1. **TC Offsets** — correct the reading of each thermocouple; see **Calibration** under Maintenance.
 2. **Profile Cal Test** — heats at full power, then cools at full fan speed, and measures the heating and cooling rates in five temperature bands (up to 100, 150, 200, 250°C and above) and the dead times. Each profile stage uses the rate at its own temperature. Press **S** on the results screen to apply them to all recipes with a 1.2× safety margin; **F3**, a stop or an E-STOP keeps the previous calibration.
 3. **View Cal Info** — read-only viewer for all stored calibration data and PID gains.
 
@@ -163,7 +173,7 @@ Select **Calibration** from the main menu to open the calibration submenu with t
 The **View Cal Info** screen has three pages cycled by pressing **S (SELECT)**:
 
 - **PID Gains page** (default): shows recipe name, recipe index, and heater PID gains (Kp/Ki/Kd) and cooling gain (Kp) per zone, in percent of full power. Use **F1 (UP) / F2 (DOWN)** to scroll through all recipes.
-- **Cal Data page**: shows the heating and cooling rate measurements per zone from the last profile calibration test, and the measured heat and cool dead times (in milliseconds).
+- **Cal Data page**: shows the heating and cooling rate measurements per zone from the last profile calibration test, and the measured heat and cool dead times (in seconds).
 - **Recipe Temps page**: shows the recipe's temperature setpoints (preheat, soak, peak) and times (ramp, soak, reflow, hold), all in the user's selected temperature unit.
 
 **Temperature unit conversion**: All temperature values throughout the UI (running display, plot, recipe edit, bake setup, calibration info) automatically convert to the unit selected in **Settings** (Settings → Units → °C or °F). Internal calculations always use °C; the display shows the converted value with a `C` or `F` suffix.
@@ -250,7 +260,7 @@ Full-screen temperature graph showing actual vs setpoint over time. Toggle with 
 ### Calibration Info View (PID Gains page)
 ```
 = Cal PID Info =  S:Nxt
-R1/3:LeadFree
+1/3 LeadFree
 Z0 4.0/0.03/40 C:5.0
 Z1 4.0/0.03/40 C:5.0
 Z2 4.0/0.03/40 C:5.0
@@ -262,21 +272,18 @@ Recipes are scrolled with **F1 (UP) / F2 (DOWN)**. Press **S** to cycle to next 
 
 ### Calibration Info View (Cal Data page)
 ```
-== Cal Data ==      S:Nxt
-Heat(C/s):
-1.2 1.5 1.8
-2.1 2.4
-Cool(C/s):
-0.8 1.1 1.3
-1.5 1.7
-DT H:1234ms C:5678ms
+= Cal Data (C/s) = S:Nxt
+Heat 1.2 1.5 1.8 2.1 2.4
+Cool 0.8 1.1 1.3 1.5 1.7
+Delay H:1.2s C:5.7s
+<:Back
 ```
-Shows heating/cooling rates per zone (in °C/s) and dead times (in ms) from the last profile calibration test.
+Shows heating/cooling rates per zone (in °C/s) and dead times (in seconds) from the last profile calibration test.
 
 ### Calibration Info View (Recipe Temps page)
 ```
 = Recipe Temps =   S:Nxt
-R1/3:LeadFree
+1/3 LeadFree
 Pre:150C Soak:180C
 Peak:220C
 Ramp:90s Soak:60s
@@ -296,8 +303,11 @@ Shows recipe temperature setpoints (in user-selected °C or °F) and timing para
 ### Calibration
 Thermocouple offsets (TC1 and TC2) are stored in NVS and applied automatically at startup. To calibrate:
 1. Place a calibrated temperature probe next to the oven TC
-2. Navigate to **Calibration → TC Offset Info** for instructions
-3. Offsets can currently only be changed in the source (`g_settings.tc1Offset` / `g_settings.tc2Offset`)
+2. Open **Calibration → TC Offsets**. The screen shows the offset and the current reading of both sensors
+3. Wait until the temperature is stable. Press **F1 (UP) / F2 (DOWN)** until the reading matches the probe (0.5°C steps, up to ±20°C). Changes apply at once. **S** sets the offset to 0
+4. Press **F4 (RIGHT)** for the other sensor, and **F3 (LEFT)** to save and go back
+
+Offsets also shift the over-temperature check, so a wrong offset makes it less accurate. For large errors, check the module offset first; see **Checking the thermocouple modules**.
 
 ### Sensor Check
 If a run stops with "Sensor fault" or "Temperature not rising":
@@ -319,7 +329,8 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 | "Cannot start: no mains" | No zero-crossing pulses | Check the mains supply and the detector wiring to GPIO 4 |
 | "Controller restarted" | The firmware crashed or stopped responding | Connect the serial monitor to see the cause before using the oven again |
 | Buzzer constant | The E-STOP alarm sounds until the stop is acknowledged | Follow **E-STOP Recovery** |
-| "Recipe list full!" | 10 recipes are already stored | Edit an existing recipe |
+| "Recipe list full!" | 10 recipes are already stored | Delete or edit an existing recipe |
+| "Name already used" | Another recipe has this name | Choose another name |
 | "Saving failed!" | The settings memory is full or faulty | Try again. If it keeps failing, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
 | "Settings not loaded!" | The settings memory could not be opened | Restart. If it keeps appearing, erase and flash again as above |
 | "Damaged recipe removed" | A stored recipe failed its check at startup | Enter that recipe again. The message returns at each start until something is saved |

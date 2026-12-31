@@ -9,6 +9,8 @@ struct Button {
     bool currentState;
     uint32_t lastDebounceTime;
     bool pressed;
+    uint32_t repeatAt; // time of the next repeated press while the key is held
+    bool repeating;
 };
 
 class ButtonDebouncer {
@@ -25,5 +27,7 @@ private:
     static const int NUM_BUTTONS = 6;
     Button _buttons[NUM_BUTTONS];
     static const uint32_t DEBOUNCE_DELAY_MS = 50;
+    static const uint32_t REPEAT_DELAY_MS = 500;
+    static const uint32_t REPEAT_PERIOD_MS = 100;
     uint32_t getMillis() const;
 };

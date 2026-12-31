@@ -209,7 +209,7 @@ void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry, const cha
             spRatio = 1.0f;
         int spx = sgx + 1 + (int)((sgw - 2) * spRatio);
         u8g2_DrawLine(&_display, spx, sgy, spx, sgy + sgh - 1);
-        u8g2_DrawStr(&_display, 0, 57, hint);
+        u8g2_DrawStr(&_display, 0, 56, hint);
     } while (u8g2_NextPage(&_display));
 }
 
@@ -320,14 +320,57 @@ void DisplayRenderer::renderBakeSetup(const BakeSettings& bake, int field) {
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::renderCalibration() {
+void DisplayRenderer::renderOffsets(const SystemSettings& settings, const TemperatureData& temps,
+                                    int field) {
     u8g2_FirstPage(&_display);
     do {
-        u8g2_DrawStr(&_display, 5, 0, "= Calibration =");
-        u8g2_DrawStr(&_display, 0, 12, "Connect ref probe");
-        u8g2_DrawStr(&_display, 0, 20, "to TC1, press S");
-        u8g2_DrawStr(&_display, 0, 28, "to zero offset.");
-        u8g2_DrawStr(&_display, 0, 44, "[Any key] to exit");
+        u8g2_DrawStr(&_display, 5, 0, "= TC Offsets =");
+        const float offsets[] = {settings.tc1Offset, settings.tc2Offset};
+        const float readings[] = {temps.tc1, temps.tc2};
+        for (int i = 0; i < 2; i++) {
+            // An offset is a difference, so it converts like a rate, without the 32 degrees
+            snprintf(_buf, sizeof(_buf), "%sTC%d %+.1f%s now %.1f%s", field == i ? ">" : " ", i + 1,
+                     toDisplayRate(offsets[i]), unitSuffix(), toDisplayUnit(readings[i]),
+                     unitSuffix());
+            u8g2_DrawStr(&_display, 0, 11 + i * 9, _buf);
+        }
+        u8g2_DrawStr(&_display, 0, 31, temps.fault ? "Sensor fault!" : "Match a thermometer");
+        u8g2_DrawStr(&_display, 0, 41, "^v:Change  >:Next");
+        u8g2_DrawStr(&_display, 0, 49, "S:Set to 0");
+        u8g2_DrawStr(&_display, 0, 57, "<:Save and back");
+    } while (u8g2_NextPage(&_display));
+}
+
+void DisplayRenderer::renderRecipeActions(const char* name, int cursor) {
+    u8g2_FirstPage(&_display);
+    do {
+        u8g2_DrawStr(&_display, 5, 0, name);
+        const char* items[] = {"Edit values", "Rename", "Delete"};
+        for (int i = 0; i < 3; i++)
+            drawMenuText(2 + i, items[i], i == cursor);
+        u8g2_DrawStr(&_display, 0, 57, "S:Select  <:Back");
+    } while (u8g2_NextPage(&_display));
+}
+
+void DisplayRenderer::renderRename(const char* name, int position) {
+    u8g2_FirstPage(&_display);
+    do {
+        u8g2_DrawStr(&_display, 5, 0, "= Rename =");
+        u8g2_DrawStr(&_display, 5, 16, name);
+        u8g2_DrawHLine(&_display, 5 + position * 5, 25, 5); // 5 pixels per character
+        u8g2_DrawStr(&_display, 0, 41, "^v:Letter  >:Next");
+        u8g2_DrawStr(&_display, 0, 49, "S:Save");
+        u8g2_DrawStr(&_display, 0, 57, "<:Cancel");
+    } while (u8g2_NextPage(&_display));
+}
+
+void DisplayRenderer::renderDeleteRecipe(const char* name) {
+    u8g2_FirstPage(&_display);
+    do {
+        u8g2_DrawStr(&_display, 5, 0, "= Delete recipe? =");
+        u8g2_DrawStr(&_display, 5, 16, name);
+        u8g2_DrawStr(&_display, 0, 49, "S:Delete");
+        u8g2_DrawStr(&_display, 0, 57, "<:Cancel");
     } while (u8g2_NextPage(&_display));
 }
 
@@ -335,7 +378,7 @@ void DisplayRenderer::renderCalibSubmenu(int cursor) {
     u8g2_FirstPage(&_display);
     do {
         u8g2_DrawStr(&_display, 5, 0, "= Calibration =");
-        const char* items[] = {"TC Offset Info", "Profile Cal Test", "View Cal Info"};
+        const char* items[] = {"TC Offsets", "Profile Cal Test", "View Cal Info"};
         for (int i = 0; i < 3; i++) {
             drawMenuText(2 + i, items[i], i == cursor);
         }
@@ -408,37 +451,44 @@ void DisplayRenderer::renderCalibTestRunning(bool isCooling, int zone, float tem
     } while (u8g2_NextPage(&_display));
 }
 
+// One line with a rate for each of the five temperature bands. Two digits are enough for each, and
+// the line must fit in 128 pixels.
+void DisplayRenderer::drawRates(int y, const char* label, const float* rates) {
+    int length = snprintf(_buf, sizeof(_buf), "%s", label);
+    for (int z = 0; z < PID_ZONES; z++) {
+        length += snprintf(_buf + length, sizeof(_buf) - length,
+                           rates[z] < 9.95f ? " %.1f" : " %.0f", rates[z]);
+    }
+    u8g2_DrawStr(&_display, 0, y, _buf);
+}
+
+void DisplayRenderer::drawDelays(int y, uint32_t heatMs, uint32_t coolMs) {
+    snprintf(_buf, sizeof(_buf), "Delay H:%.1fs C:%.1fs", heatMs / 1000.0f, coolMs / 1000.0f);
+    u8g2_DrawStr(&_display, 0, y, _buf);
+}
+
+void DisplayRenderer::drawRecipeName(int y, int index, int count, const char* name) {
+    snprintf(_buf, sizeof(_buf), "%d/%d %s", index + 1, count, name);
+    _buf[DISPLAY_WIDTH / 5] = '\0'; // 5 pixels per character
+    u8g2_DrawStr(&_display, 0, y, _buf);
+}
+
 void DisplayRenderer::renderCalibTestResults(int oldRamp, int newRamp, int oldReflow, int newReflow,
                                              const float* heatRates, const float* coolRates,
                                              uint32_t heatDeadTimeMs, uint32_t coolDeadTimeMs,
                                              int recipeCount) {
     u8g2_FirstPage(&_display);
     do {
-        u8g2_DrawStr(&_display, 5, 0, "= Cal Results =");
-        u8g2_DrawStr(&_display, 0, 9, "Heat:");
-        snprintf(_buf, sizeof(_buf), "%.1f %.1f %.1f C/s", heatRates[0], heatRates[1],
-                 heatRates[2]);
-        u8g2_DrawStr(&_display, 30, 9, _buf);
-        snprintf(_buf, sizeof(_buf), "%.1f %.1f C/s", heatRates[3], heatRates[4]);
-        u8g2_DrawStr(&_display, 30, 17, _buf);
-
-        u8g2_DrawStr(&_display, 0, 26, "Cool:");
-        snprintf(_buf, sizeof(_buf), "%.1f %.1f %.1f C/s", coolRates[0], coolRates[1],
-                 coolRates[2]);
-        u8g2_DrawStr(&_display, 30, 26, _buf);
-        snprintf(_buf, sizeof(_buf), "%.1f %.1f C/s", coolRates[3], coolRates[4]);
-        u8g2_DrawStr(&_display, 30, 34, _buf);
-
-        snprintf(_buf, sizeof(_buf), "DT: H%lums C%lums", (unsigned long)heatDeadTimeMs,
-                 (unsigned long)coolDeadTimeMs);
-        u8g2_DrawStr(&_display, 0, 43, _buf);
-
-        snprintf(_buf, sizeof(_buf), "R:%ds Rf:%ds", newRamp, newReflow);
-        u8g2_DrawStr(&_display, 0, 52, _buf);
-
-        snprintf(_buf, sizeof(_buf), "Applied to %d recipes", recipeCount);
-        u8g2_DrawStr(&_display, 0, 61, _buf);
-        u8g2_DrawStr(&_display, 80, 61, "[S]Save");
+        u8g2_DrawStr(&_display, 5, 0, "= Results (C/s) =");
+        drawRates(9, "Heat", heatRates);
+        drawRates(18, "Cool", coolRates);
+        drawDelays(27, heatDeadTimeMs, coolDeadTimeMs);
+        snprintf(_buf, sizeof(_buf), "Ramp   %ds > %ds", oldRamp, newRamp);
+        u8g2_DrawStr(&_display, 0, 36, _buf);
+        snprintf(_buf, sizeof(_buf), "Reflow %ds > %ds", oldReflow, newReflow);
+        u8g2_DrawStr(&_display, 0, 45, _buf);
+        snprintf(_buf, sizeof(_buf), "S:Save to all %d <:Cancel", recipeCount);
+        u8g2_DrawStr(&_display, 0, 57, _buf);
     } while (u8g2_NextPage(&_display));
 }
 
@@ -447,68 +497,39 @@ void DisplayRenderer::renderCalibInfo(int recipeIdx, int recipeCount, const Refl
                                       uint32_t heatDeadTimeMs, uint32_t coolDeadTimeMs, int page) {
     u8g2_FirstPage(&_display);
     do {
+        u8g2_DrawStr(&_display, 103, 0, "S:Nxt");
         if (page == 1) {
-            u8g2_DrawStr(&_display, 5, 0, "== Cal Data ==");
-            u8g2_DrawStr(&_display, 0, 9, "Heat(C/s):");
-            snprintf(_buf, sizeof(_buf), "%.1f %.1f %.1f", heatRates[0], heatRates[1],
-                     heatRates[2]);
-            u8g2_DrawStr(&_display, 0, 17, _buf);
-            snprintf(_buf, sizeof(_buf), "%.1f %.1f", heatRates[3], heatRates[4]);
-            u8g2_DrawStr(&_display, 0, 25, _buf);
-            u8g2_DrawStr(&_display, 0, 34, "Cool(C/s):");
-            snprintf(_buf, sizeof(_buf), "%.1f %.1f %.1f", coolRates[0], coolRates[1],
-                     coolRates[2]);
-            u8g2_DrawStr(&_display, 0, 42, _buf);
-            snprintf(_buf, sizeof(_buf), "%.1f %.1f", coolRates[3], coolRates[4]);
-            u8g2_DrawStr(&_display, 0, 50, _buf);
-            snprintf(_buf, sizeof(_buf), "DT H:%lums C:%lums", (unsigned long)heatDeadTimeMs,
-                     (unsigned long)coolDeadTimeMs);
-            u8g2_DrawStr(&_display, 0, 59, _buf);
-            u8g2_DrawStr(&_display, 105, 0, "S:Nxt");
-        } else if (page == 2) {
-            u8g2_DrawStr(&_display, 5, 0, "= Recipe Temps =");
-            u8g2_DrawStr(&_display, 110, 0, "S:Nxt");
-            if (recipeIdx < recipeCount) {
-                const ReflowRecipe& r = recipes[recipeIdx];
-                snprintf(_buf, sizeof(_buf), "R%d/%d:", recipeIdx + 1, recipeCount);
-                size_t prefixLen = strlen(_buf);
-                snprintf(_buf + prefixLen, sizeof(_buf) - prefixLen, "%.*s",
-                         (int)(sizeof(_buf) - prefixLen - 1), r.name);
-                u8g2_DrawStr(&_display, 0, 9, _buf);
-                snprintf(_buf, sizeof(_buf), "Pre:%.0f%s Soak:%.0f%s", toDisplayUnit(r.preheatTemp),
-                         unitSuffix(), toDisplayUnit(r.soakTemp), unitSuffix());
-                u8g2_DrawStr(&_display, 0, 18, _buf);
-                snprintf(_buf, sizeof(_buf), "Peak:%.0f%s", toDisplayUnit(r.peakTemp),
-                         unitSuffix());
-                u8g2_DrawStr(&_display, 0, 27, _buf);
-                snprintf(_buf, sizeof(_buf), "Ramp:%ds Soak:%ds", r.rampTimeSec, r.soakTimeSec);
-                u8g2_DrawStr(&_display, 0, 36, _buf);
-                snprintf(_buf, sizeof(_buf), "Reflow:%ds Hold:%ds", r.reflowTimeSec, r.holdTimeSec);
-                u8g2_DrawStr(&_display, 0, 44, _buf);
-            } else {
-                u8g2_DrawStr(&_display, 0, 18, "No recipes loaded");
-            }
-            u8g2_DrawStr(&_display, 0, 59, "^v:Rec <:Back");
+            u8g2_DrawStr(&_display, 5, 0, "= Cal Data (C/s) =");
+            drawRates(14, "Heat", heatRates);
+            drawRates(24, "Cool", coolRates);
+            drawDelays(38, heatDeadTimeMs, coolDeadTimeMs);
+            u8g2_DrawStr(&_display, 0, 57, "<:Back");
+            continue;
+        }
+        u8g2_DrawStr(&_display, 5, 0, page == 2 ? "= Recipe Temps =" : "= Cal PID Info =");
+        u8g2_DrawStr(&_display, 0, 57, "^v:Rec <:Back");
+        if (recipeIdx >= recipeCount) {
+            u8g2_DrawStr(&_display, 0, 18, "No recipes loaded");
+            continue;
+        }
+        const ReflowRecipe& r = recipes[recipeIdx];
+        drawRecipeName(8, recipeIdx, recipeCount, r.name);
+        if (page == 2) {
+            snprintf(_buf, sizeof(_buf), "Pre:%.0f%s Soak:%.0f%s", toDisplayUnit(r.preheatTemp),
+                     unitSuffix(), toDisplayUnit(r.soakTemp), unitSuffix());
+            u8g2_DrawStr(&_display, 0, 18, _buf);
+            snprintf(_buf, sizeof(_buf), "Peak:%.0f%s", toDisplayUnit(r.peakTemp), unitSuffix());
+            u8g2_DrawStr(&_display, 0, 27, _buf);
+            snprintf(_buf, sizeof(_buf), "Ramp:%ds Soak:%ds", r.rampTimeSec, r.soakTimeSec);
+            u8g2_DrawStr(&_display, 0, 36, _buf);
+            snprintf(_buf, sizeof(_buf), "Reflow:%ds Hold:%ds", r.reflowTimeSec, r.holdTimeSec);
+            u8g2_DrawStr(&_display, 0, 45, _buf);
         } else {
-            u8g2_DrawStr(&_display, 5, 0, "= Cal PID Info =");
-            u8g2_DrawStr(&_display, 105, 0, "S:Nxt");
-            if (recipeIdx < recipeCount) {
-                const ReflowRecipe& r = recipes[recipeIdx];
-                snprintf(_buf, sizeof(_buf), "R%d/%d:", recipeIdx + 1, recipeCount);
-                size_t prefixLen = strlen(_buf);
-                snprintf(_buf + prefixLen, sizeof(_buf) - prefixLen, "%.*s",
-                         (int)(sizeof(_buf) - prefixLen - 1), r.name);
-                u8g2_DrawStr(&_display, 0, 9, _buf);
-                for (int z = 0; z < PID_ZONES; z++) {
-                    snprintf(_buf, sizeof(_buf), "Z%d %.1f/%.2f/%.0f C:%.1f", z,
-                             r.heaterGains[z].kp, r.heaterGains[z].ki, r.heaterGains[z].kd,
-                             r.coolingGains[z].kp);
-                    u8g2_DrawStr(&_display, 0, (int)(18 + z * 8), _buf);
-                }
-            } else {
-                u8g2_DrawStr(&_display, 0, 18, "No recipes loaded");
+            for (int z = 0; z < PID_ZONES; z++) {
+                snprintf(_buf, sizeof(_buf), "Z%d %.1f/%.2f/%.0f C:%.1f", z, r.heaterGains[z].kp,
+                         r.heaterGains[z].ki, r.heaterGains[z].kd, r.coolingGains[z].kp);
+                u8g2_DrawStr(&_display, 0, 16 + z * 8, _buf);
             }
-            u8g2_DrawStr(&_display, 0, 59, "^v:Rec <:Back");
         }
     } while (u8g2_NextPage(&_display));
 }

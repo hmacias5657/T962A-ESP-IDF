@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(OvenControllerTests CXX)
+project(OvenControllerTests C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,3 +29,6 @@ add_subdirectory(test_pins)
 add_subdirectory(test_simulation)
 add_subdirectory(test_buzzer)
 add_subdirectory(test_storage)
+add_subdirectory(test_display)
+add_subdirectory(test_recipe_list)
+add_subdirectory(test_buttons)

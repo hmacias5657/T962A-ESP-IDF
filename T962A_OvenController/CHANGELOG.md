@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 - The profile clock waits for the oven: it pauses while the oven is more than 20 °C behind, and until the peak is reached within 3 °C. The display shows WAIT. A reflow run stops after waiting 5 minutes in total, a bake after 20. Previously a slow oven could finish a profile without melting the solder. Bake time now counts from when the oven is hot.
 - A run can be ended normally by pressing S twice. The heater switches off and the oven cools down.
 - The stop screen shows both sensor temperatures.
+- Recipes can be renamed and deleted: choose a recipe under Edit Recipe.
+- Thermocouple offsets can be set under Calibration, while watching the current reading.
+- UP and DOWN repeat while held.
 - The display reports when settings or recipes cannot be saved or loaded, and when the recipe list is full.
 
 ### Changed
@@ -31,6 +34,9 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- **Display:** the display library and the firmware used different layouts of the same data, so setting the LCD pins overwrote the library's memory. The LCD pins were also not set as outputs. Either fault could stop the display from working. Tested with a simulated display only.
+- All text fits on the screen. Parts of the calibration screens were cut off, including the key to save the results.
+- A new recipe can no longer replace another one with the same automatic name.
 - Soak time is saved. It was 0 after every restart.
 - Stored recipes, settings and calibration values are checked when loaded. Damaged recipes are left out.
 - The buzzer switches off at the end of each pattern and when a stop is acknowledged. The E-STOP alarm now sounds until then.

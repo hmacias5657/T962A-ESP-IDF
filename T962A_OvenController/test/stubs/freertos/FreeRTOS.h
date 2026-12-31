@@ -7,6 +7,7 @@ typedef uint32_t TickType_t;
 typedef void* SemaphoreHandle_t;
 
 #define pdMS_TO_TICKS(x) ((TickType_t)(x))
+#define portTICK_PERIOD_MS 1
 #define portMAX_DELAY 0xFFFFFFFFU
 #define pdTRUE  1
 #define pdFALSE 0

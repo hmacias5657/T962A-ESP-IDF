@@ -62,6 +62,7 @@ T962A_OvenController/
 │   ├── TemperatureReader.h/.cpp# ADS1015 I2C reads, EMA filter, calibration offsets
 │   ├── ProfileEngine.h/.cpp    # 5-stage linear interpolation + ramp rate for feedforward
 │   ├── RecipeRecord.h/.cpp     # Stored recipe format with version and checksum, range checks
+│   ├── RecipeList.h/.cpp       # Rename, delete and name recipes
 │   ├── TempHistory.h           # Latest temperatures for the graph
 │   ├── CalibrationTest.h/.cpp  # Measures heating and cooling rates per temperature band
 │   ├── AITuner.h/.cpp          # Stage-based gain scheduling, ZoneMetrics, per-zone fine-tuning

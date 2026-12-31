@@ -14,6 +14,7 @@ enum StopReason : uint8_t {
     STOP_OVERTEMP,
     STOP_HEATER_STUCK // temperature rises although the heater is off
 };
+const char* stopReasonText(StopReason reason); // for the stop screen
 
 struct SafetyInputs {
     bool active; // a run or calibration test is in progress
