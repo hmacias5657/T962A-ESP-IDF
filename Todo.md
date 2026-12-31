@@ -11,11 +11,11 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 ## Decisions needed
 
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
-- [x] **D2** Board: original ESP32-WROOM development board with external antenna. GPIO 37 and 38 are not available on it
+- [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
 - [ ] **D4** Run the cooling fan during an E-STOP? (affects S1, C4)
-- [ ] **D5** Should "Preheat Temp" affect the profile? (affects phase 2)
+- [x] **D5** "Preheat Temp" is used: ramp to preheat, then rise to soak temperature (user decision)
 - [ ] **D6** Project licence (blocks part of Q8)
 
 ## Phase 0: Build and CI
@@ -53,14 +53,15 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **C5** Add a hold stage at peak
 - [x] **C6** Use the real clock for profile time
 - [x] **C7** Correct the mains frequency measurement
-- [ ] **C8** Rescale PID gains and integral limit
+- [x] **C8** Rescale PID gains and integral limit (chosen in simulation; check in H4 and H5)
 - [ ] **C9** Save adaptive tuning results to the source recipe
 - [ ] **C10** Judge overshoot against the current setpoint
 - [ ] **C11** Use one zone definition throughout
 - [ ] **C12** Use measured cooling rates and cooling dead time
 - [ ] **C13** Correct calibration timeout and keep old results on cancel
-- [ ] **C14** Distribute heater pulses evenly
-- [ ] **D5** Apply the decision on preheat temperature
+- [x] **C14** Distribute heater pulses evenly (check that the fan runs well this way in H1)
+- [ ] **C15** Proposed: pause the profile clock until the oven reaches the temperature
+- [x] **D5** Apply the decision on preheat temperature
 
 ## Phase 3: Data and user interface
 
@@ -101,7 +102,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [ ] **O1** Serial or CSV run logging
 - [ ] **O2** Built-in starter recipes
-- [ ] **O3** Wi-Fi monitoring and over-the-air updates
+- [ ] **O3** Wi-Fi/Bluetooth setup, monitoring and over-the-air updates
 
 ## Log
 
@@ -116,3 +117,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S5, S6, S12, C4: AD8495 scaling, pins for ESP32-WROOM-32, wiring table, system fan control removed | Firmware builds; 6 new tests for scaling and pins pass; not checked on hardware |
 | 2026-12-31 | S9, S10: stuck heater, missing temperature rise, lost mains signal, watchdog, restart lock, stop reason on the display; display initialised before the tasks start | Firmware builds; 12 new tests pass and fail when the checks are removed; watchdog, restart and display changes compiled and reviewed only |
 | 2026-12-31 | C1, C2, C3, C5, C6, C7: run start, cooling direction, cooldown fan, hold stage, real-time clock, mains frequency; cooldown extended until below 100 °C | Firmware builds; 12 new tests pass and fail when the fixes are removed; changes in `main.cpp` compiled and reviewed only |
+| 2026-12-31 | C8, C14, D5: gains in percent, no integral build-up, pulses spread in full cycles, SIMC calibration rule, preheat temperature used | Firmware builds; new unit tests and simulated-oven tests pass and fail when the changes are removed; not checked on hardware |

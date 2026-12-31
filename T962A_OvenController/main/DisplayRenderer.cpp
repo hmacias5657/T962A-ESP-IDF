@@ -495,9 +495,9 @@ void DisplayRenderer::renderCalibInfo(int recipeIdx, int recipeCount, const Refl
                          (int)(sizeof(_buf) - prefixLen - 1), r.name);
                 u8g2_DrawStr(&_display, 0, 9, _buf);
                 for (int z = 0; z < PID_ZONES; z++) {
-                    snprintf(_buf, sizeof(_buf), "Z%d H:%.1f/%.2f/%.2f C:%.1f/%.2f/%.2f", z,
+                    snprintf(_buf, sizeof(_buf), "Z%d %.1f/%.2f/%.0f C:%.1f", z,
                              r.heaterGains[z].kp, r.heaterGains[z].ki, r.heaterGains[z].kd,
-                             r.coolingGains[z].kp, r.coolingGains[z].ki, r.coolingGains[z].kd);
+                             r.coolingGains[z].kp);
                     u8g2_DrawStr(&_display, 0, (int)(18 + z * 8), _buf);
                 }
             } else {

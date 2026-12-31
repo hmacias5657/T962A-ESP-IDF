@@ -18,6 +18,8 @@ public:
     ReflowStage getStage(uint32_t elapsedSec) const;
     // As above, but stays in cooldown while the oven is still hot, for a limited time
     ReflowStage getStage(uint32_t elapsedSec, float temp) const;
+    // Temperature at the end of the first ramp
+    static float rampTarget(const ReflowRecipe& recipe);
     uint32_t getTotalDuration() const;
     const ReflowRecipe* getRecipe() const;
 

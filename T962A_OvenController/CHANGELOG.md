@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 - The stop screen shows the reason for the stop.
 
 ### Changed
+- **Recipes:** "Preheat Temp" is now used. The ramp goes to preheat temperature, and the soak stage rises from there to soak temperature. It was ignored before, so existing recipes run differently.
+- PID gains are now in percent of full power, with new defaults (4 / 0.03 / 40, cooling 5) chosen on simulated ovens. Run the calibration again if you calibrated with an earlier version, and re-create recipes that still have the old default gains.
+- The calibration test computes gains with the SIMC rules instead of Ziegler-Nichols, which overshot in simulation.
+- Heater and fan pulses are spread evenly in full mains cycles, instead of one block every 2 to 2.5 seconds.
 - **Wiring:** pins now suit ESP32-WROOM-32 boards, which have no GPIO 37 or 38. F2 moves to GPIO 5, F3 to GPIO 0 and LCD D7 to GPIO 12. See "Wiring" in the user manual.
 - **Wiring:** the system fan is no longer controlled and must be wired to run continuously. Its PWM output was never switched on.
 - **Safety:** temperatures are scaled for AD8495 amplifiers (5 mV/°C, 1.25 V offset). The previous 10 mV/°C would have shown about half the real value.
@@ -21,6 +25,8 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- The heater worked almost as an on/off switch: an error of 0.5 °C gave full power. Power is now proportional, the integral no longer builds up during a long heat-up, and it is kept between stages. On four simulated ovens, a 150 °C bake stays within 1 °C, compared with 5 to 12 °C before.
+- Saved PID gains no longer shrink slightly with each save.
 - Every run now starts from the beginning. Only the first run after power-up did so before.
 - The cooling fan runs when the oven is too hot. It previously ran when the oven was too cold. Heater and fan are never on together, and cooling starts 5 °C above the setpoint.
 - The fan runs during cooldown, which now continues until the oven is below 100 °C, for at most 5 minutes after the profile ends.

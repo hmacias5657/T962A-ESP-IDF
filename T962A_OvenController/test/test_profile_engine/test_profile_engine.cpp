@@ -40,26 +40,46 @@ void test_ramp_interpolation_start(void) {
 void test_ramp_interpolation_mid(void) {
     ProfileEngine pe;
     pe.loadRecipe(makeTestRecipe());
-    // At t=30 (mid of 60s ramp): interpolate between 25 and 180
-    float expected = 25.0f + 0.5f * (180.0f - 25.0f);  // = 102.5
+    // At t=30 (mid of 60s ramp): halfway between 25 and preheat temperature
+    float expected = 25.0f + 0.5f * (150.0f - 25.0f);
     TEST_ASSERT_FLOAT_WITHIN(0.1f, expected, pe.getSetpoint(30));
 }
 
 void test_ramp_interpolation_end(void) {
     ProfileEngine pe;
     pe.loadRecipe(makeTestRecipe());
-    // At t=60 (end of ramp): should be soakTemp
-    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(60));
+    // At t=60 (end of ramp): should be preheatTemp
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 150.0f, pe.getSetpoint(60));
 }
 
 // --- Soak stage ---
-void test_soak_constant(void) {
+void test_soak_rises_from_preheat_to_soak(void) {
     ProfileEngine pe;
     pe.loadRecipe(makeTestRecipe());
-    // During soak (t=61 to t=150): constant at soakTemp
-    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(61));
-    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(100));
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 150.0f, pe.getSetpoint(61));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 165.0f, pe.getSetpoint(105));
     TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(150));
+}
+
+void test_preheat_above_soak_is_limited_to_soak(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.preheatTemp = 200.0f;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(60));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(100));
+}
+
+// The setpoint never jumps, also not without a soak stage
+void test_setpoint_is_continuous(void) {
+    ReflowRecipe r = makeTestRecipe();
+    for (int soak = 0; soak <= 90; soak += 45) {
+        r.soakTimeSec = (uint16_t)soak;
+        ProfileEngine pe;
+        pe.loadRecipe(r);
+        for (uint32_t t = 0; t < pe.getTotalDuration(); t++)
+            TEST_ASSERT_TRUE(fabsf(pe.getSetpoint(t + 1) - pe.getSetpoint(t)) < 4.0f);
+    }
 }
 
 // --- Reflow stage interpolation ---
@@ -125,14 +145,14 @@ void test_ramp_rate_preheat(void) {
     ProfileEngine pe;
     pe.loadRecipe(makeTestRecipe());
     float rate = pe.getRampRate(30);  // During preheat
-    float expected = (180.0f - 25.0f) / 60.0f;
+    float expected = (150.0f - 25.0f) / 60.0f;
     TEST_ASSERT_FLOAT_WITHIN(0.01f, expected, rate);
 }
 
 void test_ramp_rate_soak(void) {
     ProfileEngine pe;
     pe.loadRecipe(makeTestRecipe());
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, pe.getRampRate(100));  // Soak: rate=0
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f / 90.0f, pe.getRampRate(100));
 }
 
 void test_ramp_rate_reflow(void) {
@@ -268,7 +288,6 @@ int main(void) {
     RUN_TEST(test_ramp_interpolation_start);
     RUN_TEST(test_ramp_interpolation_mid);
     RUN_TEST(test_ramp_interpolation_end);
-    RUN_TEST(test_soak_constant);
     RUN_TEST(test_reflow_interpolation);
     RUN_TEST(test_hold_constant);
     RUN_TEST(test_cooldown_decay);
@@ -289,5 +308,8 @@ int main(void) {
     RUN_TEST(test_every_run_starts_at_zero);
     RUN_TEST(test_run_clock_does_not_drift);
     RUN_TEST(test_bake_starts_at_its_target);
+    RUN_TEST(test_soak_rises_from_preheat_to_soak);
+    RUN_TEST(test_preheat_above_soak_is_limited_to_soak);
+    RUN_TEST(test_setpoint_is_continuous);
     return UNITY_END();
 }

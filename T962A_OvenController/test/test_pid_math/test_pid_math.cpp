@@ -44,88 +44,77 @@ static void startFullPower(BresenhamPID& pid) {
 }
 void tearDown(void) {}
 
-// --- Basic PID computation ---
-void test_basic_pid(void) {
+// --- PID terms. Gains are in percent of full power ---
+static BresenhamPID heatingPid(PidGains gains) {
     BresenhamPID pid;
     pid.reset();
-    PidGains gains = {1.0f, 0.1f, 0.05f};
     pid.setGains(gains);
     pid.setSetpoint(200.0f);
-
-    float output = pid.compute(180.0f, 1.0f);  // error = 20
-    // P=20*1=20, I=20*0.1=2, D~0 → output ~ 22, clamped to 1.0
-    TEST_ASSERT_TRUE(output > 0.0f);
-    TEST_ASSERT_TRUE(output <= 1.0f);
+    return pid;
 }
 
-// --- Integral accumulation ---
+void test_proportional_power(void) {
+    BresenhamPID pid = heatingPid({2.0f, 0.0f, 0.0f});
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.01f, pid.compute(199.5f, 1.0f));  // was full power
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.4f, pid.compute(180.0f, 1.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pid.compute(100.0f, 1.0f));
+}
+
 void test_integral_accumulation(void) {
-    BresenhamPID pid;
-    pid.reset();
-    PidGains gains = {0.0f, 0.1f, 0.0f};  // Only integral
-    pid.setGains(gains);
-    pid.setSetpoint(200.0f);
-
-    pid.compute(180.0f, 1.0f);  // error=20, integral += 20*1 = 20
-    pid.compute(180.0f, 1.0f);  // error=20, integral += 20*1 = 40
-    pid.compute(180.0f, 1.0f);  // error=20, integral += 20*1 = 60
-
-    // Ki=0.1, integral=60+20=80 after 4th call, output = 0.1*80 = 8.0 → clamped to 1.0
-    float output = pid.compute(180.0f, 1.0f);
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, output);
+    BresenhamPID pid = heatingPid({0.0f, 0.1f, 0.0f});
+    for (int i = 1; i <= 4; i++)
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.02f * i, pid.compute(180.0f, 1.0f));
+    pid.compute(180.0f, 0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.09f, pid.getIntegral());
 }
 
-// --- Integral clamping ---
-void test_integral_clamping(void) {
-    BresenhamPID pid;
-    pid.reset();
-    PidGains gains = {0.0f, 1.0f, 0.0f};  // Only integral, high Ki
-    pid.setGains(gains);
-    pid.setSetpoint(1000.0f);  // Large setpoint
-
-    // Run many iterations to try to push integral beyond ±100
-    for (int i = 0; i < 20; i++) {
-        pid.compute(0.0f, 1.0f);
-    }
-
-    // Integral should be clamped to ±100
-    float integral = pid.getIntegral();
-    TEST_ASSERT_TRUE(integral >= -100.0f);
-    TEST_ASSERT_TRUE(integral <= 100.0f);
+void test_no_windup_at_full_power(void) {
+    BresenhamPID pid = heatingPid({4.0f, 0.1f, 0.0f});
+    for (int i = 0; i < 100; i++)
+        pid.compute(100.0f, 2.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getIntegral());
 }
 
-// --- Derivative filtering ---
-void test_derivative_filtering(void) {
-    BresenhamPID pid;
-    pid.reset();
-    // Use small Kd so output isn't clamped, letting us observe derivative behavior
-    PidGains gains = {0.0f, 0.0f, 0.001f};
-    pid.setGains(gains);
-    pid.setSetpoint(200.0f);
+void test_integral_is_limited_and_recovers(void) {
+    BresenhamPID pid = heatingPid({0.0f, 0.5f, 0.0f});
+    for (int i = 0; i < 1000; i++)
+        pid.compute(195.0f, 1.0f);
+    TEST_ASSERT_TRUE(pid.getIntegral() <= 1.0f);
+    for (int i = 0; i < 1000; i++)
+        pid.compute(204.0f, 1.0f);
+    TEST_ASSERT_TRUE(pid.getIntegral() >= -0.05f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getOutput());
+}
 
-    // Step change: error goes from 200 to 100
-    float out1 = pid.compute(0.0f, 1.0f);   // error=200, rawD=200, dFiltered≈60, output≈0.06
-    float out2 = pid.compute(100.0f, 1.0f);  // error=100, rawD=-100, dFiltered≈12, output≈0.012
-    float out3 = pid.compute(100.0f, 1.0f);  // error=100, rawD=0, dFiltered≈8.4, output≈0.008
+// At the setpoint the oven still needs power, so a small overshoot must not cut it to zero
+void test_holding_power_continues_just_above_setpoint(void) {
+    BresenhamPID pid = heatingPid({4.0f, 0.1f, 0.0f});
+    for (int i = 0; i < 40; i++)
+        pid.compute(190.0f, 1.0f);
+    TEST_ASSERT_TRUE(pid.compute(201.0f, 1.0f) > 0.2f);
+}
 
-    // Due to exponential filtering, out2 should be much smaller than out1
-    // and out3 should converge toward 0 (filtered derivative decaying)
-    TEST_ASSERT_TRUE(out2 < out1);
-    TEST_ASSERT_TRUE(out3 < out2);
+void test_derivative_brakes_a_fast_rise_and_is_filtered(void) {
+    BresenhamPID pid = heatingPid({1.0f, 0.0f, 10.0f});
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.5f, pid.compute(150.0f, 1.0f));  // no kick at the start
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.42f, pid.compute(152.0f, 1.0f));  // 0.48 - 0.3 * 0.2
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.438f, pid.compute(152.0f, 1.0f));  // decays
+}
+
+void test_setpoint_step_gives_no_derivative_kick_but_ramp_counts(void) {
+    BresenhamPID pid = heatingPid({0.0f, 0.0f, 10.0f});
+    pid.compute(200.0f, 1.0f);
+    pid.setSetpoint(230.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.compute(200.0f, 1.0f));
+    pid.setSetpoint(232.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.06f, pid.compute(200.0f, 1.0f));
 }
 
 // --- Feedforward addition ---
 void test_feedforward_addition(void) {
-    BresenhamPID pid;
-    pid.reset();
-    PidGains gains = {0.5f, 0.0f, 0.0f};  // P=0.5, no I or D
-    pid.setGains(gains);
-    pid.setSetpoint(200.0f);
+    BresenhamPID pid = heatingPid({0.5f, 0.0f, 0.0f});
     pid.setFeedforward(0.3f);
-
-    float output = pid.compute(180.0f, 1.0f);  // error=20, P=10→clamped=1.0, FF=0.3
-    // totalHeater = 1.0 + 0.3 = 1.3 → clamped to 1.0
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, output);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.4f, pid.compute(180.0f, 1.0f));  // 10% + 30%
 }
 
 // --- Feedforward cap ---
@@ -253,23 +242,6 @@ void test_reset_clears_state(void) {
     TEST_ASSERT_FALSE(pid.isEstopped());
 }
 
-// --- Reset integral only ---
-void test_resetIntegral_only_clears_integral(void) {
-    BresenhamPID pid;
-    pid.reset();
-    PidGains gains = {0.0f, 0.1f, 0.0f};
-    pid.setGains(gains);
-    pid.setSetpoint(200.0f);
-
-    pid.compute(100.0f, 1.0f);
-    pid.compute(100.0f, 1.0f);
-    // Integral should be non-zero
-    TEST_ASSERT_TRUE(pid.getIntegral() > 0.0f);
-
-    pid.resetIntegral();
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, pid.getIntegral());
-}
-
 // --- Output clamped 0-1 ---
 void test_output_clamped_01(void) {
     BresenhamPID pid;
@@ -287,8 +259,8 @@ void test_output_clamped_01(void) {
 static BresenhamPID coolingPid(float setpoint) {
     BresenhamPID pid;
     pid.reset();
-    pid.setGains({0.1f, 0.01f, 0.0f});
-    pid.setCoolingGains({0.1f, 0.05f, 0.0f});
+    pid.setGains({10.0f, 1.0f, 0.0f});
+    pid.setCoolingGains({10.0f, 5.0f, 0.0f});
     pid.setSetpoint(setpoint);
     return pid;
 }
@@ -326,8 +298,16 @@ void test_heater_and_fan_are_never_on_together(void) {
         float heater = pid.compute(temp, 1.0f);
         TEST_ASSERT_TRUE(heater == 0.0f || pid.getCoolingOutput() == 0.0f);
     }
+    // Power held by the integral must not keep the heater on when the fan starts
+    BresenhamPID held = heatingPid({0.0f, 1.0f, 0.0f});
+    for (int i = 0; i < 20; i++)
+        held.compute(195.0f, 1.0f);
+    TEST_ASSERT_TRUE(held.getOutput() > 0.9f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, held.compute(210.0f, 0.1f));
     // Feedforward still works close to the setpoint
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, pid.compute(201.0f, 1.0f));
+    BresenhamPID ramp = heatingPid({0.0f, 0.0f, 0.0f});
+    ramp.setFeedforward(0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, ramp.compute(201.0f, 1.0f));
 }
 
 void test_heating_or_cooling_can_be_disabled(void) {
@@ -369,21 +349,44 @@ void test_implausible_mains_frequency_uses_default(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(0));      // no mains
 }
 
-// --- Multiple compute calls maintain integral continuity ---
-void test_integral_continuity(void) {
+// --- Pulse distribution ---
+void test_pulses_are_spread_evenly_in_full_cycles(void) {
     BresenhamPID pid;
-    pid.reset();
-    PidGains gains = {0.0f, 0.05f, 0.0f};
-    pid.setGains(gains);
-    pid.setSetpoint(200.0f);
+    pid.setRawHeaterPower(0.25f);
+    int gap = 0, longestGap = 0, on = 0;
+    for (int i = 0; i < 4 * BRESENHAM_CYCLES / 2; i++) {
+        BresenhamPID::handleZeroCrossing(nullptr);
+        uint32_t first = g_stubGpioLevel[PIN_SSR_GATE];
+        BresenhamPID::handleZeroCrossing(nullptr);
+        TEST_ASSERT_EQUAL_UINT32(first, g_stubGpioLevel[PIN_SSR_GATE]);
+        on += first;
+        gap = first ? 0 : gap + 1;
+        longestGap = gap > longestGap ? gap : longestGap;
+    }
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES / 2, on);  // a quarter of all cycles
+    TEST_ASSERT_EQUAL_INT(3, longestGap);
+}
 
-    pid.compute(180.0f, 0.5f);  // error=20, integral = 0 + 20*0.5 = 10
-    pid.compute(180.0f, 0.5f);  // error=20, integral = 10 + 20*0.5 = 20
-    pid.compute(180.0f, 0.5f);  // error=20, integral = 20 + 20*0.5 = 30
+void test_every_power_level_is_exact_on_average(void) {
+    BresenhamPID pid;
+    for (int duty = 0; duty <= BRESENHAM_CYCLES; duty += 5) {
+        pid.outputsOff();
+        pid.setRawHeaterPower((duty + 0.5f) / BRESENHAM_CYCLES);
+        int on = runPowerWindow().heater + runPowerWindow().heater;
+        TEST_ASSERT_EQUAL_INT(2 * duty, on);
+    }
+}
 
-    // Ki=0.05, integral=30, output = 0.05*30 = 1.5 → clamped to 1.0
-    float output = pid.compute(180.0f, 0.5f);  // integral = 30 + 20*0.5 = 40, output = 2.0 → 1.0
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, output);
+void test_stop_ends_a_half_finished_mains_cycle(void) {
+    BresenhamPID pid;
+    pid.setRawHeaterPower(1.0f);
+    BresenhamPID::handleZeroCrossing(nullptr);
+    TEST_ASSERT_EQUAL_UINT32(1, g_stubGpioLevel[PIN_SSR_GATE]);
+    pid.outputsOff();
+    BresenhamPID::handleZeroCrossing(nullptr);
+    TEST_ASSERT_EQUAL_UINT32(0, g_stubGpioLevel[PIN_SSR_GATE]);
+    BresenhamPID::handleZeroCrossing(nullptr);  // keep whole cycles for the next test
+    BresenhamPID::handleZeroCrossing(nullptr);
 }
 
 // --- Values used by the safety checks ---
@@ -399,10 +402,7 @@ void test_reports_duty_in_use_and_mains_pulses(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_basic_pid);
     RUN_TEST(test_integral_accumulation);
-    RUN_TEST(test_integral_clamping);
-    RUN_TEST(test_derivative_filtering);
     RUN_TEST(test_feedforward_addition);
     RUN_TEST(test_feedforward_cap);
     RUN_TEST(test_error_negative_zeroes_heater);
@@ -415,9 +415,7 @@ int main(void) {
     RUN_TEST(test_reset_and_outputsOff_stop_power);
     RUN_TEST(test_heater_works_again_after_acknowledge);
     RUN_TEST(test_reset_clears_state);
-    RUN_TEST(test_resetIntegral_only_clears_integral);
     RUN_TEST(test_output_clamped_01);
-    RUN_TEST(test_integral_continuity);
     RUN_TEST(test_reports_duty_in_use_and_mains_pulses);
     RUN_TEST(test_fan_runs_only_when_too_hot);
     RUN_TEST(test_fan_power_rises_above_the_deadband);
@@ -426,5 +424,14 @@ int main(void) {
     RUN_TEST(test_heating_or_cooling_can_be_disabled);
     RUN_TEST(test_mains_frequency_is_measured_correctly);
     RUN_TEST(test_implausible_mains_frequency_uses_default);
+    RUN_TEST(test_proportional_power);
+    RUN_TEST(test_no_windup_at_full_power);
+    RUN_TEST(test_integral_is_limited_and_recovers);
+    RUN_TEST(test_holding_power_continues_just_above_setpoint);
+    RUN_TEST(test_derivative_brakes_a_fast_rise_and_is_filtered);
+    RUN_TEST(test_setpoint_step_gives_no_derivative_kick_but_ramp_counts);
+    RUN_TEST(test_pulses_are_spread_evenly_in_full_cycles);
+    RUN_TEST(test_every_power_level_is_exact_on_average);
+    RUN_TEST(test_stop_ends_a_half_finished_mains_cycle);
     return UNITY_END();
 }

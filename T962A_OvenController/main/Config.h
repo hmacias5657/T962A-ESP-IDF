@@ -116,6 +116,13 @@
 #define CALIB_DT_THRESHOLD 0.5f
 #define CALIB_COOL_TIMEOUT_SECS 300
 
+// Default gains in percent of full power: kp per °C, ki per °C and second, kd per °C/s.
+// Chosen on simulated ovens (test/test_simulation); check them on the real one.
+#define DEFAULT_KP 4.0f
+#define DEFAULT_KI 0.03f
+#define DEFAULT_KD 40.0f
+#define DEFAULT_COOLING_KP 5.0f
+
 // Fine-tuning
 #define FINE_TUNE_OVERSHOOT_C 3.0f
 #define FINE_TUNE_STEADY_ERROR_C 2.0f
@@ -130,8 +137,8 @@
 #define FINE_TUNE_KI_MIN 0.0f
 #define FINE_TUNE_KI_MAX 5.0f
 #define FINE_TUNE_KD_MIN 0.0f
-#define FINE_TUNE_KD_MAX 10.0f
+#define FINE_TUNE_KD_MAX 200.0f
 
 // Feedforward
 #define FF_CAP_PCT 0.80f
-#define COOLDOWN_RAMP_RESERVE_C 5.0f
+#define MAX_SETPOINT_RATE 6.0f // °C/s; faster changes are steps, not ramps

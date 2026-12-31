@@ -9,10 +9,10 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 
 ## Hardware
 
-- **MCU**: ESP32-WROOM-32 development board (dual-core, 240MHz)
+- **MCU**: ESP32-WROOM-32 or WROOM-32U development board (dual-core, 240MHz)
 - **Display**: 128x64 GLCD KS0108 (8-bit parallel) via U8G2
 - **ADC**: ADS1015 12-bit I2C (2x K-type thermocouples using AD8495 amplifiers with cold junction compensation; set the board's offset in `Config.h`)
-- **Heater**: Zero-cross SSR with Bresenham PID (256 half-cycles)
+- **Heater**: Zero-cross SSR with Bresenham PID (256 power steps, evenly spread full mains cycles)
 - **Cooling**: SSR for the oven fan; the system fan is wired to run continuously
 - **Input**: T962A 5-key membrane (F1-UP, F2-DOWN, F3-LEFT, F4-RIGHT, S-START)
 - **Safety**: Dedicated hardware E-STOP, over-temp, sensor fault, spatial delta
@@ -24,7 +24,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Bresenham PID power distribution with feedforward control — PID + feedforward from profile ramp rate, capped at 80%
 - 5 independent PID gain sets per recipe (both heater and cooling), with stage-based scheduling (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN)
 - **Per-profile adaptive fine-tuning (`AITuner`)**: After each zone completes, `ZoneMetrics` (overshoot, steady error, oscillation amplitude, settling time) are evaluated and PID gains adjusted conservatively (±5%) per-zone per-recipe. Gains converge over 3–5 runs. Sequence-numbered precedence (`calibSeq` / `tuneSeq`) resolves calibration test vs per-profile tuning — the most recent action wins
-- Ziegler-Nichols base gains computed from deadtime + per-zone heating rates during calibration test
+- Base gains computed with the SIMC rules from deadtime + per-zone heating rates during calibration test
 - EMA temperature filtering (alpha=0.15) on both thermocouples with filtered derivative in PID
 - ADS1015 12-bit external ADC with ±10°C per-sensor calibration (0.5°C steps)
 - 8-minute live temperature plot (280°C Y-axis, 128x64 GLCD)

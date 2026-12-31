@@ -47,9 +47,10 @@ float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {
     uint32_t tCoolEnd = tHoldEnd + COOLDOWN_DURATION_SEC;
 
     if (t <= tRampEnd) {
-        return interpolate((float)t, 0, (float)tRampEnd, AMBIENT_TEMP, _recipe.soakTemp);
+        return interpolate((float)t, 0, (float)tRampEnd, AMBIENT_TEMP, rampTarget(_recipe));
     } else if (t <= tSoakEnd) {
-        return _recipe.soakTemp;
+        return interpolate((float)t, (float)tRampEnd, (float)tSoakEnd, rampTarget(_recipe),
+                           _recipe.soakTemp);
     } else if (t <= tReflowEnd) {
         return interpolate((float)t, (float)tSoakEnd, (float)tReflowEnd, _recipe.soakTemp,
                            _recipe.peakTemp);
@@ -73,10 +74,10 @@ float ProfileEngine::getRampRate(uint32_t elapsedSec) const {
         case STAGE_PREHEAT: {
             if (_recipe.rampTimeSec == 0)
                 return 0.0f;
-            return (_recipe.soakTemp - AMBIENT_TEMP) / _recipe.rampTimeSec;
+            return (rampTarget(_recipe) - AMBIENT_TEMP) / _recipe.rampTimeSec;
         }
         case STAGE_SOAK:
-            return 0.0f;
+            return (_recipe.soakTemp - rampTarget(_recipe)) / _recipe.soakTimeSec;
         case STAGE_REFLOW: {
             if (_recipe.reflowTimeSec == 0)
                 return 0.0f;
@@ -117,6 +118,11 @@ ReflowStage ProfileEngine::getStage(uint32_t elapsedSec, float temp) const {
         elapsedSec < getTotalDuration() + COOLDOWN_EXTRA_MAX_SEC)
         return STAGE_COOLDOWN;
     return stage;
+}
+
+// Preheat never exceeds soak, and without a soak stage the ramp goes straight to soak temperature
+float ProfileEngine::rampTarget(const ReflowRecipe& recipe) {
+    return recipe.soakTimeSec == 0 ? recipe.soakTemp : fminf(recipe.preheatTemp, recipe.soakTemp);
 }
 
 uint32_t ProfileEngine::getTotalDuration() const {

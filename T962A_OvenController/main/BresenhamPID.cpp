@@ -17,11 +17,14 @@ static const float D_FILTER_ALPHA = 0.3f;
 static portMUX_TYPE s_outputLock = portMUX_INITIALIZER_UNLOCKED;
 
 volatile bool BresenhamPID::_estopped = false;
-volatile int BresenhamPID::_zcCount = 0;
 volatile uint32_t BresenhamPID::_zcTotal = 0;
 volatile int BresenhamPID::_heaterOnCycles = 0;
 volatile int BresenhamPID::_coolingOnCycles = 0;
-volatile bool BresenhamPID::_zcFlag = false;
+bool BresenhamPID::_secondHalf = false;
+bool BresenhamPID::_heaterPulse = false;
+bool BresenhamPID::_coolingPulse = false;
+int BresenhamPID::_heaterAcc = 0;
+int BresenhamPID::_coolingAcc = 0;
 volatile bool BresenhamPID::_measureDone = false;
 volatile uint32_t BresenhamPID::_measuredHalfCycleUs = ZC_HALF_CYCLE_US_DEFAULT;
 volatile int BresenhamPID::_measureCount = 0;
@@ -36,7 +39,9 @@ BresenhamPID::BresenhamPID()
       _ckd(0.0f),
       _setpoint(0.0f),
       _integral(0.0f),
-      _prevError(0.0f),
+      _prevInput(0.0f),
+      _prevSetpoint(0.0f),
+      _hasPrev(false),
       _heaterOutput(0.0f),
       _coolingOutput(0.0f),
       _feedforward(0.0f),
@@ -87,41 +92,46 @@ float BresenhamPID::compute(float input, float dt, bool allowHeating, bool allow
     if (_estopped)
         return 0.0f;
 
-    float error = _setpoint - input;
+    const float error = _setpoint - input;
 
-    _integral += error * dt;
-    _integral = fmaxf(-100.0f, fminf(100.0f, _integral));
-
-    float rawD = (error - _prevError) / dt;
-    _dFiltered = D_FILTER_ALPHA * rawD + (1.0f - D_FILTER_ALPHA) * _dFiltered;
-    _prevError = error;
-
-    _heaterOutput = _kp * error + _ki * _integral + _kd * _dFiltered;
-    _heaterOutput = fmaxf(0.0f, fminf(1.0f, _heaterOutput));
-
-    // Proportional only: the integral belongs to heating, and after a long heat-up it would hold
-    // the fan off.
-    const float excess = -error - COOLING_DEADBAND_C;
-    _coolingOutput = allowCooling ? fmaxf(0.0f, fminf(1.0f, _ckp * excess)) : 0.0f;
-
-    if (error < 0 || !allowHeating) {
-        _heaterOutput = 0.0f;
+    // Rate of change of the error. A setpoint step, such as the start of a bake, is left out so
+    // that it does not cause a jump in power; a ramp counts.
+    float errorRate = 0.0f;
+    if (_hasPrev) {
+        float setpointRate = (_setpoint - _prevSetpoint) / dt;
+        if (fabsf(setpointRate) > MAX_SETPOINT_RATE)
+            setpointRate = 0.0f;
+        errorRate = setpointRate - (input - _prevInput) / dt;
     }
+    _prevInput = input;
+    _prevSetpoint = _setpoint;
+    _hasPrev = true;
+    _dFiltered = D_FILTER_ALPHA * errorRate + (1.0f - D_FILTER_ALPHA) * _dFiltered;
 
-    float totalHeater = _heaterOutput + _feedforward;
-    if (totalHeater > 1.0f)
-        totalHeater = 1.0f;
-    if (totalHeater < 0.0f || !allowHeating || excess > 0.0f)
-        totalHeater = 0.0f;
+    const float pd = (_kp * error + _kd * _dFiltered) * 0.01f + _feedforward;
+
+    // Integrate only while the heater can respond. Otherwise the integral would grow during a
+    // long heat-up and cause a large overshoot.
+    const float step = _ki * error * dt * 0.01f;
+    const float demand = pd + _integral;
+    const bool saturated = (demand >= 1.0f && step > 0.0f) || (demand <= 0.0f && step < 0.0f);
+    if (allowHeating && !saturated)
+        _integral = fmaxf(-1.0f, fminf(1.0f, _integral + step));
+
+    const float excess = -error - COOLING_DEADBAND_C;
+    float heater = fmaxf(0.0f, fminf(1.0f, pd + _integral));
+    if (!allowHeating || excess > 0.0f)
+        heater = 0.0f;
+
+    // Cooling is proportional only: the integral belongs to heating, and after a long heat-up it
+    // would hold the fan off.
+    const float cooling = allowCooling ? fmaxf(0.0f, fminf(1.0f, _ckp * excess * 0.01f)) : 0.0f;
 
     // The stop may have been triggered on the other core since the check above.
-    if (!applyDuties(totalHeater, _coolingOutput)) {
-        _heaterOutput = 0.0f;
-        _coolingOutput = 0.0f;
-        return 0.0f;
-    }
-
-    return totalHeater;
+    const bool applied = applyDuties(heater, cooling);
+    _heaterOutput = applied ? heater : 0.0f;
+    _coolingOutput = applied ? cooling : 0.0f;
+    return _heaterOutput;
 }
 
 void BresenhamPID::setFeedforward(float ff) {
@@ -181,15 +191,11 @@ void BresenhamPID::outputsOff() {
 void BresenhamPID::reset() {
     outputsOff();
     _integral = 0.0f;
-    _prevError = 0.0f;
+    _hasPrev = false;
     _dFiltered = 0.0f;
     _heaterOutput = 0.0f;
     _coolingOutput = 0.0f;
     _feedforward = 0.0f;
-}
-
-void BresenhamPID::resetIntegral() {
-    _integral = 0.0f;
 }
 
 float BresenhamPID::getIntegral() const {
@@ -220,17 +226,26 @@ void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
     }
     portENTER_CRITICAL_ISR(&s_outputLock);
     _zcTotal = _zcTotal + 1;
-    int zc = _zcCount + 1;
-    _zcCount = zc;
-    if (_zcCount >= BRESENHAM_CYCLES) {
-        _zcCount = 0;
-        _zcFlag = true;
+    // Switch in full mains cycles, so that the load draws no direct current
+    if (!_secondHalf) {
+        _heaterPulse = nextPulse(_heaterAcc, _heaterOnCycles);
+        _coolingPulse = nextPulse(_coolingAcc, _coolingOnCycles);
     }
-    bool heaterOn = !_estopped && _zcCount < _heaterOnCycles;
-    bool coolingOn = !_estopped && _zcCount < _coolingOnCycles;
+    _secondHalf = !_secondHalf;
+    bool heaterOn = !_estopped && _heaterPulse;
+    bool coolingOn = !_estopped && _coolingPulse;
     gpio_set_level(PIN_SSR_GATE, heaterOn ? 1 : 0);
     gpio_set_level(PIN_COOLING_FAN_SSR, coolingOn ? 1 : 0);
     portEXIT_CRITICAL_ISR(&s_outputLock);
+}
+
+// Spreads the pulses evenly: true for duty out of every BRESENHAM_CYCLES calls
+bool IRAM_ATTR BresenhamPID::nextPulse(int& acc, int duty) {
+    acc += duty;
+    if (acc < BRESENHAM_CYCLES)
+        return false;
+    acc -= BRESENHAM_CYCLES;
+    return true;
 }
 
 bool BresenhamPID::applyDuties(float heater, float cooling) {
@@ -248,6 +263,10 @@ bool BresenhamPID::applyDuties(float heater, float cooling) {
 void BresenhamPID::forceOutputsOffLocked() {
     _heaterOnCycles = 0;
     _coolingOnCycles = 0;
+    _heaterPulse = false; // also ends a mains cycle that is half done
+    _coolingPulse = false;
+    _heaterAcc = 0;
+    _coolingAcc = 0;
     gpio_set_level(PIN_SSR_GATE, 0);
     gpio_set_level(PIN_COOLING_FAN_SSR, 0);
 }

@@ -9,6 +9,11 @@ public:
     int selectZone(ReflowStage stage) const;
     PidGains scheduleHeaterGains(const PidGains* zoneGains, int zone) const;
     PidGains scheduleCoolingGains(const PidGains* zoneGains, int zone) const;
+    // Gains for a recipe that has not been calibrated
+    static void setDefaultGains(ReflowRecipe& recipe);
+    // Heater gains from a full-power step: time until the temperature responds, and its rate.
+    // Uses the SIMC rules for a slow process, which overshoot less than Ziegler-Nichols.
+    static PidGains gainsFromStepResponse(float deadTimeSec, float ratePerSec);
     void setDeadTime(float heatDeadTimeSec, float coolDeadTimeSec);
     float getHeatDeadTime() const;
     float getCoolDeadTime() const;

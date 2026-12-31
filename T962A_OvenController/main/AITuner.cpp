@@ -28,6 +28,30 @@ PidGains AITuner::scheduleCoolingGains(const PidGains* zoneGains, int zone) cons
     return zoneGains[zone];
 }
 
+static void clampGains(PidGains& g) {
+    g.kp = fmaxf(FINE_TUNE_KP_MIN, fminf(FINE_TUNE_KP_MAX, g.kp));
+    g.ki = fmaxf(FINE_TUNE_KI_MIN, fminf(FINE_TUNE_KI_MAX, g.ki));
+    g.kd = fmaxf(FINE_TUNE_KD_MIN, fminf(FINE_TUNE_KD_MAX, g.kd));
+}
+
+void AITuner::setDefaultGains(ReflowRecipe& recipe) {
+    for (int z = 0; z < PID_ZONES; z++) {
+        recipe.heaterGains[z] = {DEFAULT_KP, DEFAULT_KI, DEFAULT_KD};
+        recipe.coolingGains[z] = {DEFAULT_COOLING_KP, 0.0f, 0.0f};
+    }
+}
+
+PidGains AITuner::gainsFromStepResponse(float deadTimeSec, float ratePerSec) {
+    const float dead = fmaxf(deadTimeSec, 0.1f);
+    const float rate = fmaxf(ratePerSec, 0.01f);
+    PidGains g;
+    g.kp = 100.0f * 0.5f / (rate * dead); // percent of full power
+    g.ki = g.kp / (8.0f * dead);
+    g.kd = g.kp * 0.5f * dead;
+    clampGains(g);
+    return g;
+}
+
 void AITuner::setDeadTime(float heatDeadTimeSec, float coolDeadTimeSec) {
     _heatDeadTimeSec = heatDeadTimeSec;
     _coolDeadTimeSec = coolDeadTimeSec;
@@ -123,7 +147,5 @@ void AITuner::fineTuneZone(const ZoneMetrics& m, PidGains& g) const {
         g.ki *= (1.0f - FINE_TUNE_ADJUST_RATE);
     }
 
-    g.kp = fmaxf(FINE_TUNE_KP_MIN, fminf(FINE_TUNE_KP_MAX, g.kp));
-    g.ki = fmaxf(FINE_TUNE_KI_MIN, fminf(FINE_TUNE_KI_MAX, g.ki));
-    g.kd = fmaxf(FINE_TUNE_KD_MIN, fminf(FINE_TUNE_KD_MAX, g.kd));
+    clampGains(g);
 }

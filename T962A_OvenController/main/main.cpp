@@ -95,28 +95,15 @@ static ZoneMetrics g_zoneMetrics;
 static ReflowStage g_prevStage = STAGE_IDLE;
 static int g_prevZone = -1;
 
-static void computeZieglerNichols(float deadTimeSec, float heatingRate, PidGains& outGains) {
-    if (deadTimeSec < 0.1f)
-        deadTimeSec = 0.1f;
-    if (heatingRate < 0.01f)
-        heatingRate = 0.01f;
-    float tau = 1.0f / heatingRate;
-    outGains.kp = 1.2f * tau / deadTimeSec;
-    outGains.ki = outGains.kp / (2.0f * deadTimeSec);
-    outGains.kd = outGains.kp * 0.5f * deadTimeSec;
-    outGains.kp = fmaxf(FINE_TUNE_KP_MIN, fminf(FINE_TUNE_KP_MAX, outGains.kp));
-    outGains.ki = fmaxf(FINE_TUNE_KI_MIN, fminf(FINE_TUNE_KI_MAX, outGains.ki));
-    outGains.kd = fmaxf(FINE_TUNE_KD_MIN, fminf(FINE_TUNE_KD_MAX, outGains.kd));
-}
-
 static void applyCalibOverrideToRecipe(ReflowRecipe& recipe) {
     float hDt = (s_calibHeatDeadTimeMs > 0) ? s_calibHeatDeadTimeMs / 1000.0f : 0.5f;
     for (int z = 0; z < PID_ZONES; z++) {
         float heatRate = (s_calibMaxHeatRates[z] > 0.01f) ? s_calibMaxHeatRates[z] : 0.5f;
-        computeZieglerNichols(hDt, heatRate, recipe.heaterGains[z]);
-        computeZieglerNichols(hDt,
-                              s_calibMaxCoolRates[z] > 0.01f ? fabsf(s_calibMaxCoolRates[z]) : 0.3f,
-                              recipe.coolingGains[z]);
+        float coolRate =
+            fabsf(s_calibMaxCoolRates[z]) > 0.01f ? fabsf(s_calibMaxCoolRates[z]) : 0.3f;
+        recipe.heaterGains[z] = AITuner::gainsFromStepResponse(hDt, heatRate);
+        // Cooling is proportional only
+        recipe.coolingGains[z] = {AITuner::gainsFromStepResponse(hDt, coolRate).kp, 0.0f, 0.0f};
     }
     recipe.tuneSeq = g_calibSeq;
 }
@@ -260,17 +247,17 @@ static void saveSettings() {
 
         for (int z = 0; z < PID_ZONES; z++) {
             snprintf(key, sizeof(key), "r%d_z%d_kp", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].heaterGains[z].kp * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].kp * 1000));
             snprintf(key, sizeof(key), "r%d_z%d_ki", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].heaterGains[z].ki * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].ki * 1000));
             snprintf(key, sizeof(key), "r%d_z%d_kd", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].heaterGains[z].kd * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].kd * 1000));
             snprintf(key, sizeof(key), "r%d_z%d_ckp", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].coolingGains[z].kp * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].kp * 1000));
             snprintf(key, sizeof(key), "r%d_z%d_cki", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].coolingGains[z].ki * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].ki * 1000));
             snprintf(key, sizeof(key), "r%d_z%d_ckd", r, z);
-            nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].coolingGains[z].kd * 1000));
+            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].kd * 1000));
         }
     }
 
@@ -361,7 +348,7 @@ static void adjustRecipeRampReflow(const ReflowRecipe& recipe, const float* heat
     }
     if (rampCnt > 0) {
         float avg = rampSum / rampCnt;
-        float range = soak - ambient;
+        float range = ProfileEngine::rampTarget(recipe) - ambient;
         if (range > 0.0f && avg > 0.0f) {
             outNewRamp = (int)(range / avg * CALIB_SAFETY_MARGIN + 0.5f);
             if (outNewRamp < 5)
@@ -577,7 +564,7 @@ static void runStep(const TemperatureData& temps) {
     }
 
     // Zone transition handling
-    // Reflow and hold share a zone, so the hold keeps the integral built up while heating
+    // The integral is kept: it holds the power that the oven needs at this temperature
     if (zone != g_prevZone) {
         if (g_prevZone >= 0 && recipe && recipe->fineTuneEnabled) {
             // Fine-tune the completed zone
@@ -592,7 +579,6 @@ static void runStep(const TemperatureData& temps) {
                 saveSettings();
             }
         }
-        g_pid.resetIntegral();
         g_tuner.resetMetrics(g_zoneMetrics, setpoint, g_telemetry.elapsedSec);
         g_prevStage = curStage;
         g_prevZone = zone;
@@ -601,17 +587,6 @@ static void runStep(const TemperatureData& temps) {
     // Update zone metrics
     float dt = g_pid.getPidIntervalMs() / 1000.0f;
     g_tuner.updateMetrics(g_zoneMetrics, temps.avg, setpoint, dt);
-
-    // Ki suppression near peak (layer 2 integral management)
-    float error = setpoint - temps.avg;
-    float dTemp = (temps.avg - g_telemetry.actualTemp) / dt;
-    if (fabsf(error) < COOLDOWN_RAMP_RESERVE_C && fabsf(dTemp) < 0.5f && curStage == STAGE_REFLOW) {
-        PidGains suppressed = recipe ? recipe->heaterGains[zone] : PidGains();
-        if (recipe) {
-            suppressed.ki = 0.0f;
-            g_pid.setGains(suppressed);
-        }
-    }
 
     // Feedforward computation
     float rampRate = g_profile.getRampRate(g_telemetry.elapsedSec);
@@ -874,14 +849,7 @@ static void uiTask(void* pvParameters) {
                                     r.holdTimeSec = 10;
                                     r.fineTuneEnabled = true;
                                     r.tuneSeq = g_calibSeq;
-                                    for (int z = 0; z < PID_ZONES; z++) {
-                                        r.heaterGains[z].kp = 2.0f;
-                                        r.heaterGains[z].ki = 0.1f;
-                                        r.heaterGains[z].kd = 0.5f;
-                                        r.coolingGains[z].kp = 1.0f;
-                                        r.coolingGains[z].ki = 0.05f;
-                                        r.coolingGains[z].kd = 0.2f;
-                                    }
+                                    AITuner::setDefaultGains(r);
                                     ensureRecipeGainsFromCalib(r);
                                     s_editRecipe = r;
                                     s_recipeField = 0;
@@ -1100,14 +1068,7 @@ static void uiTask(void* pvParameters) {
                             bakeRecipe.holdTimeSec = 0;
                             bakeRecipe.fineTuneEnabled = true;
                             bakeRecipe.tuneSeq = g_calibSeq;
-                            for (int z = 0; z < PID_ZONES; z++) {
-                                bakeRecipe.heaterGains[z].kp = 2.0f;
-                                bakeRecipe.heaterGains[z].ki = 0.1f;
-                                bakeRecipe.heaterGains[z].kd = 0.5f;
-                                bakeRecipe.coolingGains[z].kp = 1.0f;
-                                bakeRecipe.coolingGains[z].ki = 0.05f;
-                                bakeRecipe.coolingGains[z].kd = 0.2f;
-                            }
+                            AITuner::setDefaultGains(bakeRecipe);
                             ensureRecipeGainsFromCalib(bakeRecipe);
                             startRun(bakeRecipe, STATE_BAKING);
                         }

@@ -250,6 +250,17 @@ void test_fineTune_noChange_whenStable(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, original.kd, g.kd);
 }
 
+// --- Gains from calibration, in percent of full power ---
+void test_gains_from_step_response(void) {
+    PidGains g = AITuner::gainsFromStepResponse(10.0f, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, g.kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0625f, g.ki);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, g.kd);
+    // Missing measurements still give gains within the limits
+    g = AITuner::gainsFromStepResponse(0.0f, 0.0f);
+    TEST_ASSERT_TRUE(g.kp <= FINE_TUNE_KP_MAX && g.ki <= FINE_TUNE_KI_MAX);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_selectZone_preheat);
@@ -271,5 +282,6 @@ int main(void) {
     RUN_TEST(test_fineTune_oscillation_damps);
     RUN_TEST(test_fineTune_clamps);
     RUN_TEST(test_fineTune_noChange_whenStable);
+    RUN_TEST(test_gains_from_step_response);
     return UNITY_END();
 }

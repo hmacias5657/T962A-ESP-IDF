@@ -15,8 +15,9 @@ These problems are known in the current development version. v1.11.0 and earlier
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
-| Soak time | It is not saved. After a restart it is 0, so set it again before each run. |
-| Temperature control | The heater works almost as an on/off switch, so expect the temperature to swing around the setpoint. The PID gains still need rescaling. |
+| Soak time | It is not saved. After a restart it is 0, so set it again before each run. Without it, the profile has no soak stage. |
+| Temperature control | The gains were chosen on a simulated oven and still need checking on a real one. |
+| Profile timing | A profile follows the clock and does not wait for the oven. If the times are too short for your oven, it never reaches the peak temperature and the solder may not melt. Compare "Set" and "Act" during a test run without a board, and use longer times if needed. |
 | Fine-tuning | Adjusted gains are not kept between runs. |
 | Settings | Max Bake cannot be selected, and thermocouple offsets cannot be adjusted from the menus. |
 | Buzzer | It can stay on after a cycle ends or an E-STOP is acknowledged. |
@@ -40,7 +41,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 
 ## Wiring
 
-For ESP32-WROOM-32 development boards. All signals are 3.3V.
+For ESP32-WROOM-32 development boards, including the WROOM-32U with external antenna. All signals are 3.3V.
 
 | Signal | GPIO | External resistor |
 |--------|------|-------------------|
@@ -92,12 +93,12 @@ Select **Create Recipe** to create a new recipe with default values, then edit f
 
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| Preheat Temp | 25–270°C | 150°C | Target temperature for ramp phase |
-| Soak Temp | 25–270°C | 180°C | Target temperature for soak phase |
+| Preheat Temp | 25–270°C | 150°C | Temperature at the end of the ramp. Limited to Soak Temp |
+| Soak Temp | 25–270°C | 180°C | Temperature at the end of the soak |
 | Peak Temp | 25–270°C | 220°C | Maximum reflow temperature |
-| Ramp Time | 0–600 sec | 90 sec | Time to reach soak temperature |
-| Soak Time | 0–300 sec | 60 sec | Dwell time at soak temperature |
-| Reflow Time | 0–300 sec | 45 sec | Time above liquidus (peak) |
+| Ramp Time | 0–600 sec | 90 sec | Time to reach preheat temperature |
+| Soak Time | 0–300 sec | 60 sec | Time for the slow rise from preheat to soak temperature. If it is 0, the ramp goes straight to soak temperature |
+| Reflow Time | 0–300 sec | 45 sec | Time to rise from soak to peak temperature |
 | Hold Time | 0–120 sec | 10 sec | Additional hold at peak |
 | Fine-Tune | ON/OFF | ON | Per-profile adaptive gain fine-tuning |
 
@@ -109,7 +110,7 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
 - **S (SELECT)**: Save recipe and return to main menu
 - **F3 (LEFT)** on any field: Cancel and return to main menu
 
-**About Fine-Tuning**: When enabled (ON), the system evaluates PID performance after each zone completes (overshoot, steady error, oscillation) and adjusts gains conservatively (±5%) per zone, per run. Gains converge over 3–5 runs. Disable (OFF) once the profile tracks well to lock gains. If a Calibration Test runs, it overrides all per-profile gains with fresh Ziegler-Nichols-computed values.
+**About Fine-Tuning**: When enabled (ON), the system evaluates PID performance after each zone completes (overshoot, steady error, oscillation) and adjusts gains conservatively (±5%) per zone, per run. Gains converge over 3–5 runs. Disable (OFF) once the profile tracks well to lock gains. If a Calibration Test runs, it overrides all per-profile gains with gains computed from the measured response.
 
 ## Running a Reflow Cycle
 
@@ -163,7 +164,7 @@ Select **Calibration** from the main menu to open the calibration submenu with t
 
 The **View Cal Info** screen has three pages cycled by pressing **S (SELECT)**:
 
-- **PID Gains page** (default): shows recipe name, recipe index, and per-zone heater PID gains (Kp/Ki/Kd) and cooling PID gains per zone. Use **F1 (UP) / F2 (DOWN)** to scroll through all recipes.
+- **PID Gains page** (default): shows recipe name, recipe index, and heater PID gains (Kp/Ki/Kd) and cooling gain (Kp) per zone, in percent of full power. Use **F1 (UP) / F2 (DOWN)** to scroll through all recipes.
 - **Cal Data page**: shows the heating and cooling rate measurements per zone from the last profile calibration test, and the measured heat and cool dead times (in milliseconds).
 - **Recipe Temps page**: shows the recipe's temperature setpoints (preheat, soak, peak) and times (ramp, soak, reflow, hold), all in the user's selected temperature unit.
 
@@ -250,11 +251,11 @@ Full-screen temperature graph showing actual vs setpoint over time. Toggle with 
 ```
 = Cal PID Info =  S:Nxt
 R1/3:LeadFree
-Z0 H:1.2/.50/.67 C:.9/.11/.22
-Z1 H:1.3/.50/.70 C:.9/.12/.23
-Z2 H:1.4/.55/.75 C:1.0/.12/.24
-Z3 H:1.5/.60/.80 C:1.0/.13/.25
-Z4 H:1.6/.65/.85 C:1.0/.13/.26
+Z0 4.0/0.03/40 C:5.0
+Z1 4.0/0.03/40 C:5.0
+Z2 4.0/0.03/40 C:5.0
+Z3 4.0/0.03/40 C:5.0
+Z4 4.0/0.03/40 C:5.0
 ^v:Rec <:Back
 ```
 Recipes are scrolled with **F1 (UP) / F2 (DOWN)**. Press **S** to cycle to next page.
@@ -326,7 +327,7 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 
 - **Control period**: ~2.13s (60Hz) / ~2.56s (50Hz) — auto-detected at startup
 - **UI refresh**: ~30ms
-- **Power resolution**: 256 steps (Bresenham over 256 half-cycles)
+- **Power resolution**: 256 steps, spread evenly in full mains cycles
 - **Temperature resolution**: 0.4°C (12-bit ADC, AD8495 at 5 mV/°C)
 - **ADC range**: ±4.096V (ADS1015)
 - **Line frequency**: Auto-detected 50Hz or 60Hz via ZC interrupt timing

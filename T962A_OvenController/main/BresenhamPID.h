@@ -13,6 +13,7 @@ public:
     void setGains(const PidGains& gains);
     void setCoolingGains(const PidGains& gains);
     void setSetpoint(float setpoint);
+    // Gains are in percent of full power: kp per °C, ki per °C and second, kd per °C/s.
     // Heater and cooling are never on together. Cooling starts COOLING_DEADBAND_C above setpoint.
     float compute(float input, float dt, bool allowHeating = true, bool allowCooling = true);
     void setFeedforward(float ff);
@@ -29,7 +30,7 @@ public:
     void outputsOff();
     // Clears controller state and turns outputs off. Does not release an emergency stop.
     void reset();
-    void resetIntegral();
+    // Heater power (-1..1) held by the integral term
     float getIntegral() const;
 
     static void handleZeroCrossing(void* arg);
@@ -51,7 +52,9 @@ private:
     float _ckp, _cki, _ckd;
     float _setpoint;
     float _integral;
-    float _prevError;
+    float _prevInput;
+    float _prevSetpoint;
+    bool _hasPrev;
     float _heaterOutput;
     float _coolingOutput;
     float _feedforward;
@@ -63,11 +66,17 @@ private:
 
     static volatile bool _estopped;
 
-    static volatile int _zcCount;
     static volatile uint32_t _zcTotal;
     static volatile int _heaterOnCycles;
     static volatile int _coolingOnCycles;
-    static volatile bool _zcFlag;
+
+    // Pulse distribution, changed only by the interrupt or with the output lock held
+    static bool _secondHalf; // the next half-cycle completes a full mains cycle
+    static bool _heaterPulse;
+    static bool _coolingPulse;
+    static int _heaterAcc;
+    static int _coolingAcc;
+    static bool nextPulse(int& acc, int duty);
 
     static volatile bool _measureDone;
     static volatile uint32_t _measuredHalfCycleUs;
