@@ -77,177 +77,154 @@ void test_deadTime_getSet(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.5f, tuner.getCoolDeadTime());
 }
 
-// --- resetMetrics ---
-void test_resetMetrics(void) {
+// --- Metrics: how well a stage followed its setpoint ---
+static ZoneMetrics measure(const float* temps, const float* setpoints, int n) {
     AITuner tuner;
     ZoneMetrics m;
-    tuner.resetMetrics(m, 200.0f, 30);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, -999.0f, m.peakTemp);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 200.0f, m.setpoint);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, m.steadyError);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, m.oscillationAmp);
-    TEST_ASSERT_EQUAL_INT(0, m.sampleCount);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 999.0f, m.tempMin);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, -999.0f, m.tempMax);
-    TEST_ASSERT_EQUAL_UINT32(30, m.entryTimeSec);
-    TEST_ASSERT_FALSE(m.settled);
+    tuner.resetMetrics(m);
+    for (int i = 0; i < n; i++)
+        tuner.updateMetrics(m, temps[i], setpoints[i]);
+    return m;
 }
 
-// --- updateMetrics peak tracking ---
-void test_updateMetrics_peakTracking(void) {
-    AITuner tuner;
-    ZoneMetrics m;
-    tuner.resetMetrics(m, 200.0f, 0);
-
-    tuner.updateMetrics(m, 100.0f, 200.0f, 1.0f);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, m.peakTemp);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, m.tempMax);
-
-    tuner.updateMetrics(m, 150.0f, 200.0f, 1.0f);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 150.0f, m.peakTemp);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 150.0f, m.tempMax);
-
-    tuner.updateMetrics(m, 120.0f, 200.0f, 1.0f);
-    // peakTemp should still be 150 (not updated for non-peaks)
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 150.0f, m.peakTemp);
-    // tempMax should still be 150
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 150.0f, m.tempMax);
-    // tempMin should be 120
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, m.tempMin);
+void test_ramp_is_not_an_overshoot(void) {
+    // Perfect tracking of a ramp from 25 to 125 °C
+    float ramp[21];
+    for (int i = 0; i < 21; i++)
+        ramp[i] = 25.0f + 5.0f * i;
+    ZoneMetrics m = measure(ramp, ramp, 21);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, m.maxOvershoot);
+    PidGains g = {5.0f, 1.0f, 2.0f};
+    AITuner().fineTuneZone(m, g);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 5.0f, g.kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, g.ki);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.0f, g.kd);
 }
 
-// --- updateMetrics oscillation detection ---
-void test_updateMetrics_oscillation(void) {
-    AITuner tuner;
-    ZoneMetrics m;
-    tuner.resetMetrics(m, 200.0f, 0);
+void test_overshoot_is_measured_against_current_setpoint(void) {
+    float temps[] = {100.0f, 116.0f, 124.0f, 131.0f};
+    float setpoints[] = {100.0f, 110.0f, 120.0f, 130.0f};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 6.0f, measure(temps, setpoints, 4).maxOvershoot);
+}
 
-    // Simulate oscillating temperature: up, down, up, down, up
-    // Each pair creates a zero crossing of the slope
-    float temps[] = {190.0f, 210.0f, 185.0f, 215.0f, 180.0f};
-    for (int i = 0; i < 5; i++) {
-        tuner.updateMetrics(m, temps[i], 200.0f, 1.0f);
+void test_heat_up_before_reaching_setpoint_is_ignored(void) {
+    float temps[] = {25.0f, 80.0f, 150.0f, 199.0f, 200.0f, 200.0f};
+    float setpoints[] = {200.0f, 200.0f, 200.0f, 200.0f, 200.0f, 200.0f};
+    ZoneMetrics m = measure(temps, setpoints, 6);
+    TEST_ASSERT_EQUAL_INT(6, m.sampleCount);
+    TEST_ASSERT_EQUAL_INT(3, m.settledCount);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, m.errorAbsSum);
+}
+
+void test_stage_that_never_settles_changes_nothing(void) {
+    float temps[] = {25.0f, 40.0f, 60.0f, 80.0f};
+    float setpoints[] = {200.0f, 200.0f, 200.0f, 200.0f};
+    ZoneMetrics m = measure(temps, setpoints, 4);
+    PidGains g = {5.0f, 1.0f, 2.0f};
+    AITuner().fineTuneZone(m, g);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 5.0f, g.kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, g.ki);
+}
+
+void test_noise_is_not_an_oscillation(void) {
+    float sp[8], noise[8], swing[8];
+    for (int i = 0; i < 8; i++) {
+        sp[i] = 200.0f;
+        noise[i] = i % 2 ? 200.4f : 199.6f;
+        swing[i] = i % 2 ? 202.0f : 198.0f;
     }
-    // Should have detected at least 4 zero crossings
-    // Slopes: 20, -25, 30, -35 → 4 sign changes after prevSlope is set
-    TEST_ASSERT_TRUE(m.zeroCrossCount >= 3);
+    TEST_ASSERT_EQUAL_INT(0, measure(noise, sp, 8).crossings);
+    TEST_ASSERT_EQUAL_INT(7, measure(swing, sp, 8).crossings);
 }
 
-// --- updateMetrics settling ---
-void test_updateMetrics_settling(void) {
-    AITuner tuner;
-    ZoneMetrics m;
-    tuner.resetMetrics(m, 200.0f, 0);
-
-    // Temperature enters settle band (±2°C of setpoint 200.0)
-    tuner.updateMetrics(m, 199.0f, 200.0f, 1.0f);
-    TEST_ASSERT_TRUE(m.settled);
-    TEST_ASSERT_TRUE(m.settlingTime > 0.0f);
-}
-
-// --- fineTune overshoot reduces Kp ---
-void test_fineTune_overshoot_reducesKp(void) {
-    AITuner tuner;
-    PidGains g = {5.0f, 1.0f, 2.0f};
+// --- Fine-tuning ---
+static ZoneMetrics settledMetrics(void) {
     ZoneMetrics m = {};
-    m.peakTemp = 240.0f;   // overshoot = 5°C > FINE_TUNE_OVERSHOOT_C (3.0)
-    m.setpoint = 235.0f;
-    m.sampleCount = 100;
-    m.errorAbsSum = 50.0f;
-    m.zeroCrossCount = 0;  // no oscillation
+    m.sampleCount = m.settledCount = 100;
     m.settled = true;
-    m.tempMin = 230.0f;
-    m.tempMax = 240.0f;
-
-    tuner.fineTuneZone(m, g);
-    // Kp should decrease: 5.0 * (1 - 0.05) = 4.75
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 4.75f, g.kp);
+    m.errorAbsSum = 50.0f;  // mean 0.5
+    m.errorMin = -1.0f;
+    m.errorMax = 0.5f;
+    return m;
 }
 
-// --- fineTune steady error increases Ki ---
-void test_fineTune_steadyError_increasesKi(void) {
-    AITuner tuner;
+static void assertTuned(const ZoneMetrics& m, float kp, float ki, float kd) {
     PidGains g = {5.0f, 1.0f, 2.0f};
-    ZoneMetrics m = {};
-    m.peakTemp = 235.0f;   // no overshoot
-    m.setpoint = 235.0f;
-    m.sampleCount = 100;
-    m.errorAbsSum = 250.0f; // avg error = 2.5 > FINE_TUNE_STEADY_ERROR_C (2.0)
-    m.zeroCrossCount = 0;
-    m.settled = true;
-    m.tempMin = 233.0f;
-    m.tempMax = 236.0f;
-
-    tuner.fineTuneZone(m, g);
-    // Ki should increase: 1.0 * (1 + 0.05) = 1.05
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.05f, g.ki);
+    AITuner().fineTuneZone(m, g);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, kp, g.kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, ki, g.ki);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, kd, g.kd);
 }
 
-// --- fineTune oscillation damps ---
-void test_fineTune_oscillation_damps(void) {
-    AITuner tuner;
-    PidGains g = {5.0f, 1.0f, 2.0f};
-    ZoneMetrics m = {};
-    m.peakTemp = 237.0f;   // 2°C overshoot (below threshold)
-    m.setpoint = 235.0f;
-    m.sampleCount = 100;
-    m.errorAbsSum = 100.0f;
-    m.zeroCrossCount = 5;   // > 2, triggers oscillation
-    m.settled = true;
-    m.tempMin = 230.0f;     // range = 7 > FINE_TUNE_OSCILLATION_C (3.0)
-    m.tempMax = 237.0f;
-
-    tuner.fineTuneZone(m, g);
-    // Kp should decrease: 5.0 * 0.95 = 4.75
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 4.75f, g.kp);
-    // Kd should increase: 2.0 * 1.10 = 2.20
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.20f, g.kd);
+void test_fineTune_rules(void) {
+    ZoneMetrics m = settledMetrics();
+    assertTuned(m, 5.0f, 1.0f, 2.0f);  // stable: no change
+    m.maxOvershoot = 5.0f;
+    assertTuned(m, 4.75f, 1.0f, 2.1f);
+    m = settledMetrics();
+    m.errorAbsSum = 250.0f;  // mean 2.5
+    assertTuned(m, 5.0f, 1.05f, 2.0f);
+    m.crossings = 5;  // an oscillation also has a large mean error, but needs less gain
+    m.errorMin = -4.0f;
+    assertTuned(m, 4.75f, 1.0f, 2.2f);
 }
 
-// --- fineTune clamps gains ---
 void test_fineTune_clamps(void) {
-    AITuner tuner;
-    PidGains g = {0.05f, 0.001f, 0.001f};  // Very low gains
-    ZoneMetrics m = {};
-    m.peakTemp = 300.0f;   // Huge overshoot
-    m.setpoint = 235.0f;
-    m.sampleCount = 100;
-    m.errorAbsSum = 500.0f;  // Huge steady error
-    m.zeroCrossCount = 0;
-    m.settled = false;       // Not settled → also reduces Ki
-    m.tempMin = 230.0f;
-    m.tempMax = 300.0f;
-
-    tuner.fineTuneZone(m, g);
-    // Gains should be clamped to minimums
-    TEST_ASSERT_TRUE(g.kp >= FINE_TUNE_KP_MIN);
-    TEST_ASSERT_TRUE(g.ki >= FINE_TUNE_KI_MIN);
-    TEST_ASSERT_TRUE(g.kd >= FINE_TUNE_KD_MIN);
-    TEST_ASSERT_TRUE(g.kp <= FINE_TUNE_KP_MAX);
-    TEST_ASSERT_TRUE(g.ki <= FINE_TUNE_KI_MAX);
-    TEST_ASSERT_TRUE(g.kd <= FINE_TUNE_KD_MAX);
+    ZoneMetrics m = settledMetrics();
+    m.maxOvershoot = 50.0f;
+    PidGains low = {0.05f, 0.0f, 0.0f};
+    AITuner().fineTuneZone(m, low);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FINE_TUNE_KP_MIN, low.kp);
+    PidGains high = {500.0f, 500.0f, 500.0f};
+    AITuner().fineTuneZone(m, high);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FINE_TUNE_KP_MAX, high.kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FINE_TUNE_KI_MAX, high.ki);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FINE_TUNE_KD_MAX, high.kd);
 }
 
-// --- fineTune no change when stable ---
-void test_fineTune_noChange_whenStable(void) {
-    AITuner tuner;
-    PidGains g = {5.0f, 1.0f, 2.0f};
-    PidGains original = g;
-    ZoneMetrics m = {};
-    m.peakTemp = 235.5f;    // Tiny overshoot (0.5 < 3.0 threshold)
-    m.setpoint = 235.0f;
-    m.sampleCount = 100;
-    m.errorAbsSum = 50.0f;  // avg = 0.5 < 2.0 threshold
-    m.zeroCrossCount = 0;   // no oscillation
-    m.settled = true;
-    m.tempMin = 234.0f;
-    m.tempMax = 235.5f;     // range = 1.5 < 3.0 threshold
+// --- Calibration results ---
+void test_rate_lookup_uses_temperature_and_nearest_band(void) {
+    const float rates[PID_ZONES] = {1.5f, 0.0f, 1.0f, 0.0f, 0.0f};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.5f, rateForTemp(rates, 60.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.5f, rateForTemp(rates, 120.0f));  // not measured: cooler band
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, rateForTemp(rates, 180.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, rateForTemp(rates, 260.0f));
+    const float none[PID_ZONES] = {};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, rateForTemp(none, 100.0f));
+}
 
-    tuner.fineTuneZone(m, g);
-    // All gains should remain unchanged
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, original.kp, g.kp);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, original.ki, g.ki);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, original.kd, g.kd);
+static CalibData testCalib(void) {
+    CalibData c = {{1.5f, 1.25f, 1.0f, 0.5f, 0.4f}, {0.0f, 0.5f, 1.0f, 2.0f, 2.5f}, 10000, 5000};
+    return c;
+}
+
+void test_stage_gains_use_rate_at_stage_temperature(void) {
+    ReflowRecipe r = {};
+    r.preheatTemp = 150.0f;  // band 2
+    r.soakTemp = 180.0f;     // band 2
+    r.peakTemp = 235.0f;     // band 3
+    AITuner::applyCalibration(r, testCalib());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.heaterGains[0].kp);   // 50 / (1.0 * 10)
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.heaterGains[1].kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, r.heaterGains[2].kp);  // 50 / (0.5 * 10)
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.coolingGains[3].kp);  // 50 / (2.0 * 5): own dead time
+}
+
+void test_incomplete_calibration_keeps_defaults(void) {
+    ReflowRecipe r = {};
+    r.preheatTemp = r.soakTemp = r.peakTemp = 150.0f;
+    CalibData none = {};
+    AITuner::applyCalibration(r, none);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, DEFAULT_KP, r.heaterGains[0].kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, DEFAULT_COOLING_KP, r.coolingGains[0].kp);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, AITuner::feedforward(none, 1.0f, 100.0f));
+}
+
+void test_feedforward_uses_rate_at_current_temperature(void) {
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.4f, AITuner::feedforward(testCalib(), 0.75f, 60.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.6f, AITuner::feedforward(testCalib(), 0.75f, 180.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FF_CAP_PCT, AITuner::feedforward(testCalib(), 3.0f, 180.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, AITuner::feedforward(testCalib(), -1.0f, 180.0f));
 }
 
 // --- Gains from calibration, in percent of full power ---
@@ -273,15 +250,17 @@ int main(void) {
     RUN_TEST(test_scheduleHeaterGains);
     RUN_TEST(test_scheduleCoolingGains);
     RUN_TEST(test_deadTime_getSet);
-    RUN_TEST(test_resetMetrics);
-    RUN_TEST(test_updateMetrics_peakTracking);
-    RUN_TEST(test_updateMetrics_oscillation);
-    RUN_TEST(test_updateMetrics_settling);
-    RUN_TEST(test_fineTune_overshoot_reducesKp);
-    RUN_TEST(test_fineTune_steadyError_increasesKi);
-    RUN_TEST(test_fineTune_oscillation_damps);
     RUN_TEST(test_fineTune_clamps);
-    RUN_TEST(test_fineTune_noChange_whenStable);
     RUN_TEST(test_gains_from_step_response);
+    RUN_TEST(test_ramp_is_not_an_overshoot);
+    RUN_TEST(test_overshoot_is_measured_against_current_setpoint);
+    RUN_TEST(test_heat_up_before_reaching_setpoint_is_ignored);
+    RUN_TEST(test_stage_that_never_settles_changes_nothing);
+    RUN_TEST(test_noise_is_not_an_oscillation);
+    RUN_TEST(test_fineTune_rules);
+    RUN_TEST(test_rate_lookup_uses_temperature_and_nearest_band);
+    RUN_TEST(test_stage_gains_use_rate_at_stage_temperature);
+    RUN_TEST(test_incomplete_calibration_keeps_defaults);
+    RUN_TEST(test_feedforward_uses_rate_at_current_temperature);
     return UNITY_END();
 }

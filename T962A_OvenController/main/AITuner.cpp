@@ -52,6 +52,31 @@ PidGains AITuner::gainsFromStepResponse(float deadTimeSec, float ratePerSec) {
     return g;
 }
 
+void AITuner::applyCalibration(ReflowRecipe& recipe, const CalibData& calib) {
+    const float heatDead =
+        calib.heatDeadTimeMs > 0 ? calib.heatDeadTimeMs / 1000.0f : CALIB_DEFAULT_DEAD_TIME_SECS;
+    const float coolDead = calib.coolDeadTimeMs > 0 ? calib.coolDeadTimeMs / 1000.0f : heatDead;
+    // In the order of selectZone(): preheat, soak, reflow and hold, cooldown, idle
+    const float stageTemp[PID_ZONES] = {recipe.preheatTemp, recipe.soakTemp, recipe.peakTemp,
+                                        recipe.peakTemp, recipe.peakTemp};
+    setDefaultGains(recipe);
+    for (int z = 0; z < PID_ZONES; z++) {
+        const float heatRate = rateForTemp(calib.heatRate, stageTemp[z]);
+        const float coolRate = rateForTemp(calib.coolRate, stageTemp[z]);
+        if (heatRate > 0.0f)
+            recipe.heaterGains[z] = gainsFromStepResponse(heatDead, heatRate);
+        if (coolRate > 0.0f) // proportional only
+            recipe.coolingGains[z] = {gainsFromStepResponse(coolDead, coolRate).kp, 0.0f, 0.0f};
+    }
+}
+
+float AITuner::feedforward(const CalibData& calib, float rampRate, float temp) {
+    const float rate = rateForTemp(calib.heatRate, temp);
+    if (rampRate <= 0.0f || rate <= 0.0f)
+        return 0.0f;
+    return fminf(rampRate / rate, 1.0f) * FF_CAP_PCT;
+}
+
 void AITuner::setDeadTime(float heatDeadTimeSec, float coolDeadTimeSec) {
     _heatDeadTimeSec = heatDeadTimeSec;
     _coolDeadTimeSec = coolDeadTimeSec;
@@ -66,86 +91,50 @@ float AITuner::getCoolDeadTime() const {
 
 void AITuner::reset() {}
 
-void AITuner::resetMetrics(ZoneMetrics& m, float setpoint, uint32_t elapsedSec) const {
-    m.peakTemp = -999.0f;
-    m.setpoint = setpoint;
-    m.steadyError = 0.0f;
-    m.oscillationAmp = 0.0f;
-    m.riseTime90 = 0.0f;
-    m.settlingTime = 0.0f;
-    m.maxRate = 0.0f;
-    m.sampleCount = 0;
-    m.errorSum = 0.0f;
-    m.errorAbsSum = 0.0f;
-    m.tempMin = 999.0f;
-    m.tempMax = -999.0f;
-    m.lastTemp = -999.0f;
-    m.prevSlope = 0.0f;
-    m.zeroCrossCount = 0;
-    m.entryTimeSec = elapsedSec;
-    m.settled = false;
+void AITuner::resetMetrics(ZoneMetrics& m) const {
+    m = ZoneMetrics();
 }
 
-void AITuner::updateMetrics(ZoneMetrics& m, float temp, float setpoint, float dt) const {
+void AITuner::updateMetrics(ZoneMetrics& m, float temp, float setpoint) const {
+    const float error = temp - setpoint;
     m.sampleCount++;
-    m.errorSum += setpoint - temp;
-    m.errorAbsSum += fabsf(setpoint - temp);
-
-    if (temp > m.tempMax)
-        m.tempMax = temp;
-    if (temp < m.tempMin)
-        m.tempMin = temp;
-
-    if (temp > m.peakTemp) {
-        m.peakTemp = temp;
-        if (m.peakTemp >= setpoint * FINE_TUNE_RISE_PCT && m.riseTime90 == 0.0f) {
-            m.riseTime90 = m.sampleCount * dt;
-        }
-    }
-
-    if (!m.settled && fabsf(temp - setpoint) <= FINE_TUNE_SETTLE_BAND_C) {
-        m.settlingTime = m.sampleCount * dt;
+    if (!m.settled) {
+        if (fabsf(error) > FINE_TUNE_SETTLE_BAND_C)
+            return;
         m.settled = true;
+        m.errorMin = m.errorMax = error;
     }
+    m.settledCount++;
+    m.errorAbsSum += fabsf(error);
+    m.errorMin = fminf(m.errorMin, error);
+    m.errorMax = fmaxf(m.errorMax, error);
+    m.maxOvershoot = fmaxf(m.maxOvershoot, error);
 
-    if (m.lastTemp != -999.0f) {
-        float slope = (temp - m.lastTemp) / dt;
-        float absSlope = fabsf(slope);
-        if (absSlope > m.maxRate)
-            m.maxRate = absSlope;
-
-        if (m.prevSlope != 0.0f && slope * m.prevSlope < 0.0f) {
-            m.zeroCrossCount++;
-        }
-        m.prevSlope = slope;
+    // Sensor noise around the setpoint is not an oscillation
+    const int side = error > FINE_TUNE_CROSSING_C ? 1 : error < -FINE_TUNE_CROSSING_C ? -1 : 0;
+    if (side != 0) {
+        if (m.side != 0 && side != m.side)
+            m.crossings++;
+        m.side = side;
     }
-    m.lastTemp = temp;
 }
 
 void AITuner::fineTuneZone(const ZoneMetrics& m, PidGains& g) const {
-    float overshoot = m.peakTemp - m.setpoint;
-    float steadyErr = (m.sampleCount > 0) ? m.errorAbsSum / m.sampleCount : 0.0f;
+    if (m.settledCount == 0)
+        return; // the oven never got there, which says nothing about the gains
 
-    float range = m.tempMax - m.tempMin;
-    float oscAmp = (m.zeroCrossCount > 2) ? range : 0.0f;
+    const float meanError = m.errorAbsSum / m.settledCount;
+    const bool oscillates = m.crossings > 2 && m.errorMax - m.errorMin > FINE_TUNE_OSCILLATION_C;
 
-    if (overshoot > FINE_TUNE_OVERSHOOT_C) {
+    if (m.maxOvershoot > FINE_TUNE_OVERSHOOT_C) {
         g.kp *= (1.0f - FINE_TUNE_ADJUST_RATE);
         g.kd *= (1.0f + FINE_TUNE_ADJUST_RATE);
     }
-
-    if (steadyErr > FINE_TUNE_STEADY_ERROR_C) {
-        g.ki *= (1.0f + FINE_TUNE_ADJUST_RATE);
-    }
-
-    if (oscAmp > FINE_TUNE_OSCILLATION_C) {
+    if (oscillates) {
         g.kp *= (1.0f - FINE_TUNE_ADJUST_RATE);
         g.kd *= (1.0f + FINE_TUNE_DAMP_RATE);
+    } else if (meanError > FINE_TUNE_STEADY_ERROR_C) {
+        g.ki *= (1.0f + FINE_TUNE_ADJUST_RATE);
     }
-
-    if (!m.settled && m.sampleCount > 10) {
-        g.ki *= (1.0f - FINE_TUNE_ADJUST_RATE);
-    }
-
     clampGains(g);
 }

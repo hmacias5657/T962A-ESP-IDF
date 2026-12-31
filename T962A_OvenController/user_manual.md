@@ -16,9 +16,8 @@ These problems are known in the current development version. v1.11.0 and earlier
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
 | Soak time | It is not saved. After a restart it is 0, so set it again before each run. Without it, the profile has no soak stage. |
-| Temperature control | The gains were chosen on a simulated oven and still need checking on a real one. |
-| Profile timing | A profile follows the clock and does not wait for the oven. If the times are too short for your oven, it never reaches the peak temperature and the solder may not melt. Compare "Set" and "Act" during a test run without a board, and use longer times if needed. |
-| Fine-tuning | Adjusted gains are not kept between runs. |
+| Temperature control | The gains were chosen on simulated ovens and still need checking on a real one. In simulation the peak was exceeded by up to 7°C. |
+| Fine-tuning | Not yet tried on a real oven, so it is off for new recipes. |
 | Settings | Max Bake cannot be selected, and thermocouple offsets cannot be adjusted from the menus. |
 | Buzzer | It can stay on after a cycle ends or an E-STOP is acknowledged. |
 
@@ -100,7 +99,7 @@ Select **Create Recipe** to create a new recipe with default values, then edit f
 | Soak Time | 0–300 sec | 60 sec | Time for the slow rise from preheat to soak temperature. If it is 0, the ramp goes straight to soak temperature |
 | Reflow Time | 0–300 sec | 45 sec | Time to rise from soak to peak temperature |
 | Hold Time | 0–120 sec | 10 sec | Additional hold at peak |
-| Fine-Tune | ON/OFF | ON | Per-profile adaptive gain fine-tuning |
+| Fine-Tune | ON/OFF | OFF | Per-profile adaptive gain fine-tuning |
 
 The highest setpoint is 270°C, which leaves a margin below the 290°C over-temperature stop. Recipes saved earlier with higher values are reduced to 270°C when the controller starts.
 
@@ -110,7 +109,7 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
 - **S (SELECT)**: Save recipe and return to main menu
 - **F3 (LEFT)** on any field: Cancel and return to main menu
 
-**About Fine-Tuning**: When enabled (ON), the system evaluates PID performance after each zone completes (overshoot, steady error, oscillation) and adjusts gains conservatively (±5%) per zone, per run. Gains converge over 3–5 runs. Disable (OFF) once the profile tracks well to lock gains. If a Calibration Test runs, it overrides all per-profile gains with gains computed from the measured response.
+**About Fine-Tuning**: When enabled (ON), the controller judges each heating stage by its overshoot, mean error and oscillation, counted from when the temperature first reaches the setpoint. It adjusts the heater gains by 5–10% per run. The new gains are saved to the recipe only if the run completes. A bake is not tuned. Saving a new calibration replaces all fine-tuned gains.
 
 ## Running a Reflow Cycle
 
@@ -125,8 +124,9 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
    - TC1 and TC2 individual temperatures
    - Mini temperature bar at the bottom (actual vs setpoint)
 5. During a run, press **F3 (LEFT) / F4 (RIGHT)** to toggle between the running display and a full-screen live temperature graph
-6. During cooldown the heater is off and the fan follows the falling setpoint. Cooldown lasts at least 60 seconds and continues until the oven is below 100°C, for at most 5 more minutes
-7. The buzzer sounds and the display returns to the menu
+6. If the oven falls more than 20°C behind the setpoint, the profile clock pauses and the display shows WAIT. The clock also waits until the oven is within 3°C of the peak before the hold starts. If the pauses add up to more than 5 minutes (20 minutes for a bake), the run stops with "Temperature not reached"
+7. During cooldown the heater is off and the fan follows the falling setpoint. Cooldown lasts at least 60 seconds and continues until the oven is below 100°C, for at most 5 more minutes
+8. The buzzer sounds and the display returns to the menu
 
 The fan also runs if the oven gets more than 5°C too hot, except during preheat. Heater and fan never run together.
 
@@ -136,7 +136,7 @@ The only way to end a run early is the E-STOP.
 
 For drying solder paste, preheating PCBs, or general baking:
 - Temperature range: 25–270°C
-- Duration: 1 minute up to system max (default 300 min)
+- Duration: 1 minute up to system max (default 300 min), counted from when the oven is within 20°C of the target
 - Constant temperature hold with PID control
 - **F1 (UP) / F2 (DOWN)**: Adjust value
 - **F4 (RIGHT)**: Switch between temperature and duration fields
@@ -157,7 +157,7 @@ Press **F3 (LEFT)** to save and return to main menu.
 Select **Calibration** from the main menu to open the calibration submenu with three options:
 
 1. **TC Offset Info** — information screen only; pressing S does not zero the offset in this version.
-2. **Profile Cal Test** — runs a two-phase (heat then cool) calibration test at full power to measure per-zone heating/cooling rates and system dead times. Results are applied to all recipes with a 1.2× safety margin.
+2. **Profile Cal Test** — heats at full power, then cools at full fan speed, and measures the heating and cooling rates in five temperature bands (up to 100, 150, 200, 250°C and above) and the dead times. Each profile stage uses the rate at its own temperature. Press **S** on the results screen to apply them to all recipes with a 1.2× safety margin; **F3**, a stop or an E-STOP keeps the previous calibration.
 3. **View Cal Info** — read-only viewer for all stored calibration data and PID gains.
 
 ### View Cal Info Screen
@@ -181,6 +181,7 @@ The system is designed to enter the E-STOP state and disable both SSR outputs in
 - **Spatial delta**: Temperature difference between TC1 and TC2 exceeds 45°C
 - **Heater stuck on** (checked at all times, also in the menus): The temperature rises by 20°C within a minute although the heater has been off for at least a minute. The controller cannot switch off a failed SSR. **Disconnect mains power.**
 - **Temperature not rising**: The heater runs at full power for a minute, but a sensor rises by less than 5°C. Above 200°C, only a drop of more than 10°C counts. This indicates a detached sensor or a heater that does not work
+- **Temperature not reached**: The oven was too slow for the profile, even after waiting. Check the door and the heater, or lower the temperature
 - **No mains signal**: No zero-crossing pulses for half a second during a run. Without them the outputs cannot be switched correctly
 - **Controller restarted**: The firmware crashed or stopped responding for 5 seconds, and the watchdog restarted it. The run is not resumed
 - **E-STOP**: Dedicated E-STOP button pressed

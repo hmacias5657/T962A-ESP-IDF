@@ -99,6 +99,15 @@
 #define COOLDOWN_END_C 100.0f
 #define COOLDOWN_EXTRA_MAX_SEC 300
 
+// The profile clock pauses while the oven is this far below the setpoint. The heater is then
+// already close to full power.
+#define PROFILE_MAX_LAG_C 20.0f
+// The peak must be reached this closely before the hold (or cooldown) starts
+#define PEAK_REACHED_C 3.0f
+// Total pause after which a run is stopped
+#define REFLOW_MAX_WAIT_SEC 300
+#define BAKE_MAX_WAIT_SEC 1200
+
 // NVS
 #define NVS_NAMESPACE "reflow"
 #define MAX_RECIPES 10
@@ -115,6 +124,7 @@
 #define CALIB_COOLDOWN_TEMP 120.0f
 #define CALIB_DT_THRESHOLD 0.5f
 #define CALIB_COOL_TIMEOUT_SECS 300
+#define CALIB_DEFAULT_DEAD_TIME_SECS 10.0f // if none was measured
 
 // Default gains in percent of full power: kp per °C, ki per °C and second, kd per °C/s.
 // Chosen on simulated ovens (test/test_simulation); check them on the real one.
@@ -130,8 +140,7 @@
 #define FINE_TUNE_ADJUST_RATE 0.05f
 #define FINE_TUNE_DAMP_RATE 0.10f
 #define FINE_TUNE_SETTLE_BAND_C 2.0f
-#define FINE_TUNE_RISE_PCT 0.9f
-#define FINE_TUNE_STEADY_FRAC 0.3f
+#define FINE_TUNE_CROSSING_C 0.5f
 #define FINE_TUNE_KP_MIN 0.1f
 #define FINE_TUNE_KP_MAX 20.0f
 #define FINE_TUNE_KI_MIN 0.0f

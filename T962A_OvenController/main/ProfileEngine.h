@@ -11,8 +11,14 @@ public:
     ProfileEngine();
     void loadRecipe(const ReflowRecipe& recipe);
     // Starts the run clock
-    void start(int64_t nowUs);
-    uint32_t elapsedSec(int64_t nowUs) const;
+    void start(int64_t nowUs, uint32_t maxWaitSec);
+    // Advances the clock, unless the oven is too far behind. Call once per control step.
+    void update(int64_t nowUs, float temp);
+    uint32_t elapsedSec() const;
+    bool isWaiting() const;
+    bool waitedTooLong() const;
+    // Stage of the running profile, including a wait for the peak temperature
+    ReflowStage currentStage(float temp) const;
     float getSetpoint(uint32_t elapsedSec) const;
     float getRampRate(uint32_t elapsedSec) const;
     ReflowStage getStage(uint32_t elapsedSec) const;
@@ -26,6 +32,11 @@ public:
 private:
     ReflowRecipe _recipe;
     bool _loaded;
-    int64_t _startUs;
+    int64_t _lastUs;
+    int64_t _elapsedUs;
+    int64_t _waitedUs;
+    int64_t _maxWaitUs;
+    bool _waiting;
+    bool _waitingForPeak;
     float interpolate(float t, float t0, float t1, float v0, float v1) const;
 };

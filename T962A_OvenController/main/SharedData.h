@@ -49,24 +49,18 @@ struct PidGains {
     float kd;
 };
 
+// How well a stage followed its setpoint. Judged only after the temperature first reached it, so
+// that the lag of a heat-up at full power does not count.
 struct ZoneMetrics {
-    float peakTemp;
-    float setpoint;
-    float steadyError;
-    float oscillationAmp;
-    float riseTime90;
-    float settlingTime;
-    float maxRate;
     int sampleCount;
-    float errorSum;
-    float errorAbsSum;
-    float tempMin;
-    float tempMax;
-    float lastTemp;
-    float prevSlope;
-    int zeroCrossCount;
-    uint32_t entryTimeSec;
     bool settled;
+    int settledCount;
+    float maxOvershoot;
+    float errorAbsSum;
+    float errorMin;
+    float errorMax;
+    int crossings; // times the temperature crossed the setpoint
+    int side;      // last side of the setpoint: -1, 0 or 1
 };
 
 struct ReflowRecipe {
@@ -102,6 +96,7 @@ struct ThermalTelemetry {
     uint32_t elapsedSec;
     ReflowStage stage;
     TemperatureData temps;
+    bool waiting; // profile clock paused until the oven catches up
 };
 
 struct BakeSettings {

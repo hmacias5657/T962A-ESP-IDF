@@ -23,7 +23,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Auto-detected line frequency at startup (50Hz or 60Hz) — eliminates hardcoded regional assumption
 - Bresenham PID power distribution with feedforward control — PID + feedforward from profile ramp rate, capped at 80%
 - 5 independent PID gain sets per recipe (both heater and cooling), with stage-based scheduling (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN)
-- **Per-profile adaptive fine-tuning (`AITuner`)**: After each zone completes, `ZoneMetrics` (overshoot, steady error, oscillation amplitude, settling time) are evaluated and PID gains adjusted conservatively (±5%) per-zone per-recipe. Gains converge over 3–5 runs. Sequence-numbered precedence (`calibSeq` / `tuneSeq`) resolves calibration test vs per-profile tuning — the most recent action wins
+- **Per-profile adaptive fine-tuning (`AITuner`)**: optional, off by default. Judges each heating stage by overshoot, mean error and oscillation after it reached the setpoint, and adjusts the heater gains by 5–10% per run. Saved to the recipe when the run completes; a new calibration replaces them
 - Base gains computed with the SIMC rules from deadtime + per-zone heating rates during calibration test
 - EMA temperature filtering (alpha=0.15) on both thermocouples with filtered derivative in PID
 - ADS1015 12-bit external ADC with ±10°C per-sensor calibration (0.5°C steps)
@@ -61,6 +61,7 @@ T962A_OvenController/
 │   ├── BresenhamPID.h/.cpp     # ZC ISR, dual Bresenham, PID with feedforward + filtered derivative
 │   ├── TemperatureReader.h/.cpp# ADS1015 I2C reads, EMA filter, calibration offsets
 │   ├── ProfileEngine.h/.cpp    # 5-stage linear interpolation + ramp rate for feedforward
+│   ├── CalibrationTest.h/.cpp  # Measures heating and cooling rates per temperature band
 │   ├── AITuner.h/.cpp          # Stage-based gain scheduling, ZoneMetrics, per-zone fine-tuning
 │   ├── DisplayRenderer.h/.cpp  # KS0108 U8G2 menu machine + plot (8-field recipe editor)
 │   ├── ButtonDebouncer.h/.cpp  # 50ms debounce, 6 keys

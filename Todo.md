@@ -54,13 +54,13 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **C6** Use the real clock for profile time
 - [x] **C7** Correct the mains frequency measurement
 - [x] **C8** Rescale PID gains and integral limit (chosen in simulation; check in H4 and H5)
-- [ ] **C9** Save adaptive tuning results to the source recipe
-- [ ] **C10** Judge overshoot against the current setpoint
-- [ ] **C11** Use one zone definition throughout
-- [ ] **C12** Use measured cooling rates and cooling dead time
-- [ ] **C13** Correct calibration timeout and keep old results on cancel
+- [x] **C9** Save adaptive tuning results to the source recipe
+- [x] **C10** Judge overshoot against the current setpoint
+- [x] **C11** Use one zone definition throughout
+- [x] **C12** Use measured cooling rates and cooling dead time
+- [x] **C13** Correct calibration timeout and keep old results on cancel
 - [x] **C14** Distribute heater pulses evenly (check that the fan runs well this way in H1)
-- [ ] **C15** Proposed: pause the profile clock until the oven reaches the temperature
+- [x] **C15** Pause the profile clock until the oven reaches the temperature; stop after a time limit (tune in H5)
 - [x] **D5** Apply the decision on preheat temperature
 
 ## Phase 3: Data and user interface
@@ -118,3 +118,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S9, S10: stuck heater, missing temperature rise, lost mains signal, watchdog, restart lock, stop reason on the display; display initialised before the tasks start | Firmware builds; 12 new tests pass and fail when the checks are removed; watchdog, restart and display changes compiled and reviewed only |
 | 2026-12-31 | C1, C2, C3, C5, C6, C7: run start, cooling direction, cooldown fan, hold stage, real-time clock, mains frequency; cooldown extended until below 100 °C | Firmware builds; 12 new tests pass and fail when the fixes are removed; changes in `main.cpp` compiled and reviewed only |
 | 2026-12-31 | C8, C14, D5: gains in percent, no integral build-up, pulses spread in full cycles, SIMC calibration rule, preheat temperature used | Firmware builds; new unit tests and simulated-oven tests pass and fail when the changes are removed; not checked on hardware |
+| 2026-12-31 | C9 to C13, C15: profile waits for the oven, tuning rules and saving, calibration in its own class, lookup by temperature | Firmware builds; new unit and simulated-oven tests pass and fail when the changes are removed; saving, menus and display in `main.cpp` compiled and reviewed only |

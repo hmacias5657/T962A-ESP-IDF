@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - **Safety:** a run stops within about a second if the zero-crossing signal is lost, and cannot start without it. An output could previously stay on.
 - **Safety:** a watchdog restarts the controller if a task hangs for 5 seconds. After a crash or watchdog restart, the outputs stay off until the user acknowledges it.
 - The stop screen shows the reason for the stop.
+- The profile clock waits for the oven: it pauses while the oven is more than 20 °C behind, and until the peak is reached within 3 °C. The display shows WAIT. A reflow run stops after waiting 5 minutes in total, a bake after 20. Previously a slow oven could finish a profile without melting the solder. Bake time now counts from when the oven is hot.
 
 ### Changed
 - **Recipes:** "Preheat Temp" is now used. The ramp goes to preheat temperature, and the soak stage rises from there to soak temperature. It was ignored before, so existing recipes run differently.
@@ -25,6 +26,11 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- Fine-tuning results are saved to the recipe, once, after a completed run. They were lost before.
+- Fine-tuning compares the temperature with the current setpoint. It previously treated every ramp as an overshoot. It is now off by default; recipes saved earlier keep their setting.
+- Calibration results are looked up by temperature. Measured temperature bands were previously used as if they were profile stages.
+- Measured cooling rates and the cooling dead time are now used.
+- The calibration cooling limit of 5 minutes counts from the start of cooling, not from power-up. Cancelling a calibration keeps the previous results.
 - The heater worked almost as an on/off switch: an error of 0.5 °C gave full power. Power is now proportional, the integral no longer builds up during a long heat-up, and it is kept between stages. On four simulated ovens, a 150 °C bake stays within 1 °C, compared with 5 to 12 °C before.
 - Saved PID gains no longer shrink slightly with each save.
 - Every run now starts from the beginning. Only the first run after power-up did so before.

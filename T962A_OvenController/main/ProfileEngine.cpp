@@ -16,7 +16,14 @@ void clampRecipeTemps(ReflowRecipe& recipe) {
     recipe.peakTemp = clampSetpoint(recipe.peakTemp);
 }
 
-ProfileEngine::ProfileEngine() : _loaded(false), _startUs(0) {
+ProfileEngine::ProfileEngine()
+    : _loaded(false),
+      _lastUs(0),
+      _elapsedUs(0),
+      _waitedUs(0),
+      _maxWaitUs(0),
+      _waiting(false),
+      _waitingForPeak(false) {
     _recipe = ReflowRecipe();
 }
 
@@ -26,12 +33,56 @@ void ProfileEngine::loadRecipe(const ReflowRecipe& recipe) {
     _loaded = true;
 }
 
-void ProfileEngine::start(int64_t nowUs) {
-    _startUs = nowUs;
+void ProfileEngine::start(int64_t nowUs, uint32_t maxWaitSec) {
+    _lastUs = nowUs;
+    _elapsedUs = 0;
+    _waitedUs = 0;
+    _maxWaitUs = (int64_t)maxWaitSec * 1000000;
+    _waiting = false;
+    _waitingForPeak = false;
 }
 
-uint32_t ProfileEngine::elapsedSec(int64_t nowUs) const {
-    return (uint32_t)((nowUs - _startUs) / 1000000);
+void ProfileEngine::update(int64_t nowUs, float temp) {
+    const int64_t step = nowUs - _lastUs;
+    _lastUs = nowUs;
+    if (!_loaded)
+        return;
+
+    const uint32_t t = elapsedSec();
+    const ReflowStage stage = getStage(t);
+    const bool heating = stage == STAGE_PREHEAT || stage == STAGE_SOAK || stage == STAGE_REFLOW ||
+                         stage == STAGE_HOLD;
+    const int64_t reflowEndUs =
+        (int64_t)(_recipe.rampTimeSec + _recipe.soakTimeSec + _recipe.reflowTimeSec) * 1000000;
+    // A bake has no rise to a peak, so it does not wait at its end
+    const bool peakDue = _recipe.peakTemp > _recipe.soakTemp && _elapsedUs <= reflowEndUs &&
+                         _elapsedUs + step > reflowEndUs;
+
+    _waitingForPeak = peakDue && temp < _recipe.peakTemp - PEAK_REACHED_C;
+    _waiting = _waitingForPeak || (heating && temp < getSetpoint(t) - PROFILE_MAX_LAG_C);
+    if (_waiting) {
+        _waitedUs += step;
+        if (_waitingForPeak)
+            _elapsedUs = reflowEndUs; // setpoint stays at the peak
+    } else {
+        _elapsedUs += step;
+    }
+}
+
+uint32_t ProfileEngine::elapsedSec() const {
+    return (uint32_t)(_elapsedUs / 1000000);
+}
+
+bool ProfileEngine::isWaiting() const {
+    return _waiting;
+}
+
+bool ProfileEngine::waitedTooLong() const {
+    return _waitedUs > _maxWaitUs;
+}
+
+ReflowStage ProfileEngine::currentStage(float temp) const {
+    return _waitingForPeak ? STAGE_REFLOW : getStage(elapsedSec(), temp);
 }
 
 float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {

@@ -212,26 +212,109 @@ void test_cooldown_continues_until_cool_or_time_limit(void) {
 }
 
 // --- Run clock ---
+// Advances the clock in control steps, with the oven at a fixed distance from the setpoint
+static void follow(ProfileEngine& pe, int64_t& now, float seconds, float lag) {
+    for (float t = 0.0f; t < seconds; t += 2.0f) {
+        now += 2000000;
+        pe.update(now, pe.getSetpoint(pe.elapsedSec()) - lag);
+    }
+}
+
 void test_every_run_starts_at_zero(void) {
     ProfileEngine pe;
+    int64_t now = 5000000;
     pe.loadRecipe(makeTestRecipe());
-    const int64_t first = 5000000, second = 400000000;
-    pe.start(first);
-    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec(first));
-    TEST_ASSERT_EQUAL_UINT32(255, pe.elapsedSec(first + 255000000));
-    pe.loadRecipe(makeTestRecipe());
-    pe.start(second);
-    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec(second));
-    TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.getStage(pe.elapsedSec(second)));
+    pe.start(now, 300);
+    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec());
+    follow(pe, now, 100.0f, 0.0f);
+    TEST_ASSERT_EQUAL_UINT32(100, pe.elapsedSec());
+    now = 400000000;
+    pe.start(now, 300);
+    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec());
+    TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.currentStage(25.0f));
 }
 
 void test_run_clock_does_not_drift(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.rampTimeSec = 5000;
     ProfileEngine pe;
-    pe.start(0);
+    pe.loadRecipe(r);
+    pe.start(0, 300);
+    for (int i = 1; i <= 1000; i++)
+        pe.update((int64_t)i * 2560000, 200.0f);  // control interval at 50 Hz
+    TEST_ASSERT_EQUAL_UINT32(2560, pe.elapsedSec());
+}
+
+void test_clock_waits_for_a_slow_oven(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
     int64_t now = 0;
-    for (int i = 0; i < 1000; i++)
-        now += 2560000;  // control interval at 50 Hz
-    TEST_ASSERT_EQUAL_UINT32(2560, pe.elapsedSec(now));
+    pe.start(now, 300);
+    follow(pe, now, 40.0f, PROFILE_MAX_LAG_C - 1.0f);  // a normal lag does not pause
+    TEST_ASSERT_EQUAL_UINT32(40, pe.elapsedSec());
+    TEST_ASSERT_FALSE(pe.isWaiting());
+    follow(pe, now, 60.0f, PROFILE_MAX_LAG_C + 1.0f);
+    TEST_ASSERT_EQUAL_UINT32(40, pe.elapsedSec());
+    TEST_ASSERT_TRUE(pe.isWaiting());
+    follow(pe, now, 10.0f, 0.0f);
+    TEST_ASSERT_EQUAL_UINT32(50, pe.elapsedSec());
+    TEST_ASSERT_FALSE(pe.isWaiting());
+}
+
+void test_waiting_too_long_is_reported(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    int64_t now = 0;
+    pe.start(now, 300);
+    follow(pe, now, 40.0f, 0.0f);
+    follow(pe, now, 300.0f, 50.0f);
+    TEST_ASSERT_FALSE(pe.waitedTooLong());
+    follow(pe, now, 2.0f, 50.0f);
+    TEST_ASSERT_TRUE(pe.waitedTooLong());
+    pe.start(now, 300);
+    TEST_ASSERT_FALSE(pe.waitedTooLong());
+}
+
+void test_hold_starts_only_at_peak_temperature(void) {
+    for (int hold = 0; hold <= 15; hold += 15) {  // also without a hold stage
+        ReflowRecipe r = makeTestRecipe();
+        r.holdTimeSec = (uint16_t)hold;
+        ProfileEngine pe;
+        pe.loadRecipe(r);
+        int64_t now = 0;
+        pe.start(now, 300);
+        follow(pe, now, 200.0f, PEAK_REACHED_C + 1.0f);
+        TEST_ASSERT_TRUE(pe.isWaiting());
+        TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.currentStage(231.0f));
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 235.0f, pe.getSetpoint(pe.elapsedSec()));
+        follow(pe, now, 4.0f, PEAK_REACHED_C - 1.0f);
+        TEST_ASSERT_EQUAL_INT(hold > 0 ? STAGE_HOLD : STAGE_COOLDOWN, pe.currentStage(233.0f));
+    }
+}
+
+void test_cooldown_never_waits(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    int64_t now = 0;
+    pe.start(now, 300);
+    follow(pe, now, 200.0f, 0.0f);
+    follow(pe, now, 30.0f, 100.0f);
+    TEST_ASSERT_EQUAL_UINT32(230, pe.elapsedSec());
+}
+
+void test_bake_time_starts_when_the_oven_is_hot(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.rampTimeSec = r.soakTimeSec = r.holdTimeSec = 0;
+    r.reflowTimeSec = 60;
+    r.soakTemp = r.peakTemp = 110.0f;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    int64_t now = 0;
+    pe.start(now, 1200);
+    follow(pe, now, 200.0f, 80.0f);
+    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec());
+    follow(pe, now, 62.0f, 5.0f);  // ends although it is a little below the target
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.currentStage(105.0f));
 }
 
 void test_bake_starts_at_its_target(void) {
@@ -311,5 +394,10 @@ int main(void) {
     RUN_TEST(test_soak_rises_from_preheat_to_soak);
     RUN_TEST(test_preheat_above_soak_is_limited_to_soak);
     RUN_TEST(test_setpoint_is_continuous);
+    RUN_TEST(test_clock_waits_for_a_slow_oven);
+    RUN_TEST(test_waiting_too_long_is_reported);
+    RUN_TEST(test_hold_starts_only_at_peak_temperature);
+    RUN_TEST(test_cooldown_never_waits);
+    RUN_TEST(test_bake_time_starts_when_the_oven_is_hot);
     return UNITY_END();
 }

@@ -10,6 +10,7 @@ enum StopReason : uint8_t {
     STOP_SENSOR,
     STOP_MAINS_SIGNAL, // no zero-crossing pulses, so an output could stay on
     STOP_NO_HEATING,   // full power without a temperature rise: detached sensor or dead heater
+    STOP_TOO_SLOW,     // the oven did not reach the profile temperature in time
     STOP_OVERTEMP,
     STOP_HEATER_STUCK // temperature rises although the heater is off
 };

@@ -170,8 +170,9 @@ void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry) {
         if (si > 7)
             si = 0;
 
-        snprintf(_buf, sizeof(_buf), "%s  %02d:%02d", stageNames[si],
-                 (int)(telemetry.elapsedSec / 60), (int)(telemetry.elapsedSec % 60));
+        snprintf(_buf, sizeof(_buf), "%s  %02d:%02d%s", stageNames[si],
+                 (int)(telemetry.elapsedSec / 60), (int)(telemetry.elapsedSec % 60),
+                 telemetry.waiting ? " WAIT" : "");
         u8g2_DrawStr(&_display, 0, 0, _buf);
 
         snprintf(_buf, sizeof(_buf), "Set:%.0f%s Act:%.0f%s", toDisplayUnit(telemetry.setpoint),

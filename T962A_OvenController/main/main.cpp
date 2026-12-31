@@ -63,21 +63,9 @@ static bool s_showPlot = false;
 
 // Calibration test state
 static int s_calibMenuCursor = 0;
-static int s_calibPhase = 0;
-static int s_calibZone = 0;
-static float s_calibMaxHeatRates[PID_ZONES];
-static float s_calibMaxCoolRates[PID_ZONES];
-static bool s_calibZoneVisited[PID_ZONES];
-static float s_calibCurrentRate = 0.0f;
-static float s_calibPrevTemp = 0.0f;
+static CalibrationTest s_calibTest;
+static CalibData g_calib; // results in use; replaced only when a new calibration is saved
 static ReflowRecipe s_calibRecipe;
-static int s_calibRecipeIdx = 0;
-static uint32_t s_calibElapsedSec = 0;
-static uint32_t s_calibPhaseStartMs = 0;
-static bool s_calibDeadTimeMeasured = false;
-static uint32_t s_calibHeatDeadTimeMs = 0;
-static uint32_t s_calibCoolDeadTimeMs = 0;
-static bool s_calibDone = false;
 static int s_calibOldRamp = 0;
 static int s_calibNewRamp = 0;
 static int s_calibOldReflow = 0;
@@ -92,19 +80,13 @@ static QueueHandle_t g_telemetryQueue = NULL;
 
 // Zone fine-tuning tracking
 static ZoneMetrics g_zoneMetrics;
+static ReflowRecipe s_tunedRecipe; // gains adjusted during the run, kept only if it completes
+static int s_runRecipeIdx = -1;    // recipe being run, or -1 for a bake
 static ReflowStage g_prevStage = STAGE_IDLE;
 static int g_prevZone = -1;
 
 static void applyCalibOverrideToRecipe(ReflowRecipe& recipe) {
-    float hDt = (s_calibHeatDeadTimeMs > 0) ? s_calibHeatDeadTimeMs / 1000.0f : 0.5f;
-    for (int z = 0; z < PID_ZONES; z++) {
-        float heatRate = (s_calibMaxHeatRates[z] > 0.01f) ? s_calibMaxHeatRates[z] : 0.5f;
-        float coolRate =
-            fabsf(s_calibMaxCoolRates[z]) > 0.01f ? fabsf(s_calibMaxCoolRates[z]) : 0.3f;
-        recipe.heaterGains[z] = AITuner::gainsFromStepResponse(hDt, heatRate);
-        // Cooling is proportional only
-        recipe.coolingGains[z] = {AITuner::gainsFromStepResponse(hDt, coolRate).kp, 0.0f, 0.0f};
-    }
+    AITuner::applyCalibration(recipe, g_calib);
     recipe.tuneSeq = g_calibSeq;
 }
 
@@ -148,11 +130,10 @@ static void loadSettings() {
         size_t len = MAX_RECIPE_NAME_LEN;
         nvs_get_str(nvs, key, g_recipes[r].name, &len);
 
-        g_recipes[r].fineTuneEnabled = true;
         g_recipes[r].tuneSeq = 0;
 
         snprintf(key, sizeof(key), "r%d_tuneEn", r);
-        uint8_t tuneEn = 1;
+        uint8_t tuneEn = 0;
         nvs_get_u8(nvs, key, &tuneEn);
         g_recipes[r].fineTuneEnabled = (tuneEn != 0);
 
@@ -266,18 +247,6 @@ static void saveSettings() {
 }
 
 // Calibration test helpers
-static int getZoneForTemp(float temp) {
-    if (temp < CALIB_ZONE_0_MAX)
-        return 0;
-    if (temp < CALIB_ZONE_1_MAX)
-        return 1;
-    if (temp < CALIB_ZONE_2_MAX)
-        return 2;
-    if (temp < CALIB_ZONE_3_MAX)
-        return 3;
-    return 4;
-}
-
 static void loadCalibData(float* heatRates, float* coolRates, uint32_t& heatDeadTimeMs,
                           uint32_t& coolDeadTimeMs) {
     nvs_handle_t nvs;
@@ -293,7 +262,7 @@ static void loadCalibData(float* heatRates, float* coolRates, uint32_t& heatDead
             heatRates[z] = 0.0f;
         snprintf(key, sizeof(key), "z%d_crate", z);
         if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            coolRates[z] = val / 1000.0f;
+            coolRates[z] = fabsf(val / 1000.0f); // negative in earlier versions
         else
             coolRates[z] = 0.0f;
     }
@@ -335,12 +304,13 @@ static void adjustRecipeRampReflow(const ReflowRecipe& recipe, const float* heat
     float soak = recipe.soakTemp;
     float peak = recipe.peakTemp;
     float ambient = 25.0f;
-    int soakZone = getZoneForTemp(soak);
-    int peakZone = getZoneForTemp(peak);
+    int rampZone = tempBand(ProfileEngine::rampTarget(recipe));
+    int soakZone = tempBand(soak);
+    int peakZone = tempBand(peak);
 
     float rampSum = 0.0f;
     int rampCnt = 0;
-    for (int z = 0; z <= soakZone && z < PID_ZONES; z++) {
+    for (int z = 0; z <= rampZone && z < PID_ZONES; z++) {
         if (heatRates[z] > 0.0f) {
             rampSum += heatRates[z];
             rampCnt++;
@@ -390,145 +360,86 @@ static void applyCalibToAllRecipes(const float* heatRates) {
     }
 }
 
+static const char* stopReasonText(StopReason reason) {
+    switch (reason) {
+        case STOP_RESTART:
+            return "Controller restarted";
+        case STOP_BUTTON:
+            return "E-STOP pressed";
+        case STOP_SENSOR:
+            return "Sensor fault";
+        case STOP_MAINS_SIGNAL:
+            return "No mains signal";
+        case STOP_NO_HEATING:
+            return "Temperature not rising";
+        case STOP_TOO_SLOW:
+            return "Temperature not reached";
+        case STOP_OVERTEMP:
+            return "Over-temperature";
+        case STOP_HEATER_STUCK:
+            return "HEATER STUCK ON";
+        default:
+            return "Stopped";
+    }
+}
+
+// Turns everything off until the user acknowledges it
+static void stopWithReason(StopReason reason, const TemperatureData& temps) {
+    g_pid.emergencyStop();
+    g_stopReason = reason;
+    g_buzzer.play(BUZZER_ESTOP_ALARM);
+    g_systemState = STATE_ESTOP;
+    ESP_LOGE(TAG, "Stopped: %s, max=%.1f avg=%.1f delta=%.1f", stopReasonText(reason),
+             temps.maxTemp, temps.avg, temps.delta);
+}
+
 // One control step of a calibration test
 static void calibStep(const TemperatureData& temps) {
-    float dt = g_pid.getPidIntervalMs() / 1000.0f;
+    s_calibTest.step(temps.avg, (uint32_t)(esp_timer_get_time() / 1000));
 
-    if (s_calibElapsedSec == 0) {
-        s_calibPrevTemp = temps.avg;
-        s_calibPhaseStartMs = (uint32_t)(esp_timer_get_time() / 1000);
-        s_calibDeadTimeMeasured = false;
-    }
-
-    s_calibElapsedSec += (uint32_t)(g_pid.getPidIntervalMs() / 1000);
-
-    if (s_calibPhase == 0) {
-        g_pid.setRawHeaterPower(1.0f);
-
-        float dT = temps.avg - s_calibPrevTemp;
-        s_calibCurrentRate = (dt > 0.0f) ? dT / dt : 0.0f;
-        s_calibPrevTemp = temps.avg;
-
-        if (!s_calibDeadTimeMeasured && s_calibCurrentRate > CALIB_DT_THRESHOLD) {
-            uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
-            s_calibHeatDeadTimeMs = now - s_calibPhaseStartMs;
-            s_calibDeadTimeMeasured = true;
-            ESP_LOGI(TAG, "Heat dead time: %lu ms", (unsigned long)s_calibHeatDeadTimeMs);
-        }
-
-        int zone = getZoneForTemp(temps.avg);
-        if (zone >= PID_ZONES)
-            zone = PID_ZONES - 1;
-        s_calibZoneVisited[zone] = true;
-        s_calibZone = zone;
-
-        if (s_calibCurrentRate > s_calibMaxHeatRates[zone]) {
-            s_calibMaxHeatRates[zone] = s_calibCurrentRate;
-        }
-
-        bool allVisited = true;
-        for (int z = 0; z < PID_ZONES; z++) {
-            if (!s_calibZoneVisited[z]) {
-                allVisited = false;
-                break;
-            }
-        }
-
-        float maxPeak = fminf(s_calibRecipe.peakTemp + 10.0f, MAX_SETPOINT_C);
-        if (temps.avg >= maxPeak || s_calibElapsedSec >= CALIB_TEST_TIMEOUT_SECS) {
-            allVisited = true;
-        }
-
-        if (allVisited) {
-            s_calibPhase = 1;
-            s_calibPhaseStartMs = (uint32_t)(esp_timer_get_time() / 1000);
-            s_calibDeadTimeMeasured = false;
-            for (int z = 0; z < PID_ZONES; z++) {
-                s_calibZoneVisited[z] = false;
-            }
-            s_calibPrevTemp = temps.avg;
-            ESP_LOGI(TAG, "Heating phase complete, starting cooling");
-        }
-
-        g_telemetry.elapsedSec = s_calibElapsedSec;
-        g_telemetry.stage = (ReflowStage)zone;
-        g_telemetry.heaterPower = 1.0f;
-        g_telemetry.coolingPower = 0.0f;
-    }
-
-    if (s_calibPhase == 1) {
+    const bool done = s_calibTest.isDone();
+    const bool cooling = s_calibTest.isCooling();
+    if (done) {
+        g_pid.reset();
+    } else if (cooling) {
         g_pid.setRawCoolingPower(1.0f);
-
-        float dT = temps.avg - s_calibPrevTemp;
-        s_calibCurrentRate = (dt > 0.0f) ? dT / dt : 0.0f;
-        s_calibPrevTemp = temps.avg;
-
-        if (!s_calibDeadTimeMeasured && s_calibCurrentRate < -CALIB_DT_THRESHOLD) {
-            uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
-            s_calibCoolDeadTimeMs = now - s_calibPhaseStartMs;
-            s_calibDeadTimeMeasured = true;
-            ESP_LOGI(TAG, "Cool dead time: %lu ms", (unsigned long)s_calibCoolDeadTimeMs);
-        }
-
-        int zone = getZoneForTemp(temps.avg);
-        if (zone >= PID_ZONES)
-            zone = PID_ZONES - 1;
-        s_calibZoneVisited[zone] = true;
-        s_calibZone = zone;
-
-        if (s_calibCurrentRate < s_calibMaxCoolRates[zone]) {
-            s_calibMaxCoolRates[zone] = s_calibCurrentRate;
-        }
-
-        uint32_t coolingElapsed = s_calibElapsedSec;
-        uint32_t coolingStart = (uint32_t)(s_calibPhaseStartMs / 1000);
-        bool coolingDone = (coolingElapsed > coolingStart + CALIB_COOL_TIMEOUT_SECS);
-
-        if (temps.avg <= CALIB_COOLDOWN_TEMP || coolingDone) {
-            g_pid.setRawCoolingPower(0.0f);
-            g_pid.reset();
-
-            s_calibOldRamp = s_calibRecipe.rampTimeSec;
-            s_calibOldReflow = s_calibRecipe.reflowTimeSec;
-            s_calibNewRamp = s_calibOldRamp;
-            s_calibNewReflow = s_calibOldReflow;
-            adjustRecipeRampReflow(s_calibRecipe, s_calibMaxHeatRates, s_calibNewRamp,
-                                   s_calibNewReflow);
-
-            g_telemetry.stage = STAGE_COMPLETE;
-            g_telemetry.elapsedSec = s_calibElapsedSec;
-            g_telemetry.heaterPower = 0.0f;
-            g_telemetry.coolingPower = 0.0f;
-            s_calibDone = true;
-            g_systemState = STATE_MENU;
-            g_menuScreen = MENU_CALIB_RESULTS;
-            g_buzzer.play(BUZZER_CYCLE_COMPLETE);
-            ESP_LOGI(TAG, "Calib done: ramp %d->%d reflow %d->%d", s_calibOldRamp, s_calibNewRamp,
-                     s_calibOldReflow, s_calibNewReflow);
-        }
-
-        g_telemetry.elapsedSec = s_calibElapsedSec;
-        g_telemetry.stage = (ReflowStage)zone;
-        g_telemetry.heaterPower = 0.0f;
-        g_telemetry.coolingPower = 1.0f;
+    } else {
+        g_pid.setRawHeaterPower(1.0f);
     }
 
+    g_telemetry.elapsedSec = s_calibTest.elapsedSec();
+    g_telemetry.stage = done ? STAGE_COMPLETE : cooling ? STAGE_COOLDOWN : STAGE_PREHEAT;
+    g_telemetry.heaterPower = (done || cooling) ? 0.0f : 1.0f;
+    g_telemetry.coolingPower = cooling ? 1.0f : 0.0f;
     g_telemetry.setpoint = s_calibRecipe.peakTemp;
     g_telemetry.actualTemp = temps.avg;
 
     if (g_tempHistoryCount < 480) {
         g_tempHistory[g_tempHistoryCount++] = temps.avg;
     }
-
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
+    }
+
+    if (done) {
+        s_calibOldRamp = s_calibRecipe.rampTimeSec;
+        s_calibOldReflow = s_calibRecipe.reflowTimeSec;
+        adjustRecipeRampReflow(s_calibRecipe, s_calibTest.data().heatRate, s_calibNewRamp,
+                               s_calibNewReflow);
+        g_buzzer.play(BUZZER_CYCLE_COMPLETE);
+        g_menuScreen = MENU_CALIB_RESULTS;
+        g_systemState = STATE_MENU;
+        ESP_LOGI(TAG, "Calib done: ramp %d->%d reflow %d->%d", s_calibOldRamp, s_calibNewRamp,
+                 s_calibOldReflow, s_calibNewReflow);
     }
 }
 
 // Starts a reflow or bake run. This is the only place that does, so that every run begins with the
 // same state. Called by the UI task; the control task leaves this data alone until the state
 // changes.
-static void startRun(const ReflowRecipe& recipe, SystemState state) {
+static void startRun(const ReflowRecipe& recipe, SystemState state, int recipeIdx) {
+    s_runRecipeIdx = recipeIdx;
+    s_tunedRecipe = recipe;
     g_profile.loadRecipe(recipe);
     g_pid.reset();
     g_tempReader.resetFilters();
@@ -536,22 +447,29 @@ static void startRun(const ReflowRecipe& recipe, SystemState state) {
     g_tempHistoryCount = 0;
     g_prevStage = STAGE_IDLE;
     g_prevZone = -1;
-    g_tuner.resetMetrics(g_zoneMetrics, 0, 0);
+    g_tuner.resetMetrics(g_zoneMetrics);
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
     }
-    g_profile.start(esp_timer_get_time());
+    g_profile.start(esp_timer_get_time(),
+                    state == STATE_BAKING ? BAKE_MAX_WAIT_SEC : REFLOW_MAX_WAIT_SEC);
     g_systemState = state; // last, because the control task takes over from here
 }
 
 // One control step of a reflow or bake run
 static void runStep(const TemperatureData& temps) {
-    g_telemetry.elapsedSec = g_profile.elapsedSec(esp_timer_get_time());
+    g_profile.update(esp_timer_get_time(), temps.avg);
+    if (g_profile.waitedTooLong()) {
+        stopWithReason(STOP_TOO_SLOW, temps);
+        return;
+    }
+    g_telemetry.elapsedSec = g_profile.elapsedSec();
+    g_telemetry.waiting = g_profile.isWaiting();
     float setpoint = g_profile.getSetpoint(g_telemetry.elapsedSec);
     g_telemetry.setpoint = setpoint;
     g_pid.setSetpoint(setpoint);
 
-    ReflowStage curStage = g_profile.getStage(g_telemetry.elapsedSec, temps.avg);
+    ReflowStage curStage = g_profile.currentStage(temps.avg);
     g_telemetry.stage = curStage;
 
     int zone = g_tuner.selectZone(curStage);
@@ -566,37 +484,26 @@ static void runStep(const TemperatureData& temps) {
     // Zone transition handling
     // The integral is kept: it holds the power that the oven needs at this temperature
     if (zone != g_prevZone) {
-        if (g_prevZone >= 0 && recipe && recipe->fineTuneEnabled) {
-            // Fine-tune the completed zone
-            ReflowRecipe* r = const_cast<ReflowRecipe*>(g_profile.getRecipe());
-            if (r && g_zoneMetrics.sampleCount > 2) {
-                g_tuner.fineTuneZone(g_zoneMetrics, r->heaterGains[g_prevZone]);
-                g_tuner.fineTuneZone(g_zoneMetrics, r->coolingGains[g_prevZone]);
-                r->tuneSeq = g_calibSeq;
-                ESP_LOGI(TAG, "Zone %d fine-tuned: kp=%.2f ki=%.3f kd=%.2f", g_prevZone,
-                         r->heaterGains[g_prevZone].kp, r->heaterGains[g_prevZone].ki,
-                         r->heaterGains[g_prevZone].kd);
-                saveSettings();
-            }
+        // Judge the completed stage. Cooldown does not use the heater, so there is nothing to tune.
+        if (g_prevZone >= 0 && g_prevStage != STAGE_COOLDOWN && s_tunedRecipe.fineTuneEnabled) {
+            PidGains& g = s_tunedRecipe.heaterGains[g_prevZone];
+            g_tuner.fineTuneZone(g_zoneMetrics, g);
+            ESP_LOGI(TAG, "Zone %d fine-tuned: kp=%.2f ki=%.3f kd=%.2f", g_prevZone, g.kp, g.ki,
+                     g.kd);
         }
-        g_tuner.resetMetrics(g_zoneMetrics, setpoint, g_telemetry.elapsedSec);
+        g_tuner.resetMetrics(g_zoneMetrics);
         g_prevStage = curStage;
         g_prevZone = zone;
     }
 
-    // Update zone metrics
     float dt = g_pid.getPidIntervalMs() / 1000.0f;
-    g_tuner.updateMetrics(g_zoneMetrics, temps.avg, setpoint, dt);
+    // While waiting, the heater is at its limit, which says nothing about the gains
+    if (!g_telemetry.waiting)
+        g_tuner.updateMetrics(g_zoneMetrics, temps.avg, setpoint);
 
-    // Feedforward computation
-    float rampRate = g_profile.getRampRate(g_telemetry.elapsedSec);
-    float feedforward = 0.0f;
-    if (rampRate > 0.0f && s_calibMaxHeatRates[zone] > 0.01f) {
-        feedforward = (rampRate / s_calibMaxHeatRates[zone]) * FF_CAP_PCT;
-        if (feedforward > FF_CAP_PCT)
-            feedforward = FF_CAP_PCT;
-    }
-    g_pid.setFeedforward(feedforward);
+    const float rampRate =
+        g_telemetry.waiting ? 0.0f : g_profile.getRampRate(g_telemetry.elapsedSec);
+    g_pid.setFeedforward(AITuner::feedforward(g_calib, rampRate, setpoint));
 
     // Heater off during cooldown; the fan follows the falling setpoint
     if (curStage == STAGE_COOLDOWN) {
@@ -614,18 +521,16 @@ static void runStep(const TemperatureData& temps) {
     g_telemetry.actualTemp = temps.avg;
 
     if (g_telemetry.stage == STAGE_COMPLETE) {
-        // Save fine-tuned gains on profile completion
-        if (recipe && recipe->fineTuneEnabled) {
-            ReflowRecipe* r = const_cast<ReflowRecipe*>(g_profile.getRecipe());
-            if (r) {
-                r->tuneSeq = g_calibSeq;
-                saveSettings();
-                ESP_LOGI(TAG, "Profile complete, fine-tuned gains saved (seq=%lu)",
-                         (unsigned long)g_calibSeq);
-            }
+        g_pid.reset(); // first, because saving takes a while
+        if (s_tunedRecipe.fineTuneEnabled && s_runRecipeIdx >= 0) {
+            ReflowRecipe& source = g_recipes[s_runRecipeIdx];
+            for (int z = 0; z < PID_ZONES; z++)
+                source.heaterGains[z] = s_tunedRecipe.heaterGains[z];
+            source.tuneSeq = g_calibSeq;
+            saveSettings();
+            ESP_LOGI(TAG, "Fine-tuned gains saved to %s", source.name);
         }
         g_buzzer.play(BUZZER_CYCLE_COMPLETE);
-        g_pid.reset();
         g_systemState = STATE_MENU;
         g_prevStage = STAGE_IDLE;
         g_prevZone = -1;
@@ -637,27 +542,6 @@ static void runStep(const TemperatureData& temps) {
 
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
-    }
-}
-
-static const char* stopReasonText(StopReason reason) {
-    switch (reason) {
-        case STOP_RESTART:
-            return "Controller restarted";
-        case STOP_BUTTON:
-            return "E-STOP pressed";
-        case STOP_SENSOR:
-            return "Sensor fault";
-        case STOP_MAINS_SIGNAL:
-            return "No mains signal";
-        case STOP_NO_HEATING:
-            return "Temperature not rising";
-        case STOP_OVERTEMP:
-            return "Over-temperature";
-        case STOP_HEATER_STUCK:
-            return "HEATER STUCK ON";
-        default:
-            return "Stopped";
     }
 }
 
@@ -723,12 +607,7 @@ static void controlTask(void* pvParameters) {
         // Also reports a more serious problem found while already stopped, such as a heater that
         // stays on after the E-STOP.
         if (reason != STOP_NONE && (!g_pid.isEstopped() || reason > g_stopReason)) {
-            g_pid.emergencyStop();
-            g_stopReason = reason;
-            g_buzzer.play(BUZZER_ESTOP_ALARM);
-            g_systemState = STATE_ESTOP;
-            ESP_LOGE(TAG, "Stopped: %s, max=%.1f avg=%.1f delta=%.1f", stopReasonText(reason),
-                     temps.maxTemp, temps.avg, temps.delta);
+            stopWithReason(reason, temps);
         }
 
         if (!active || g_pid.isEstopped()) {
@@ -847,7 +726,7 @@ static void uiTask(void* pvParameters) {
                                     r.soakTimeSec = 60;
                                     r.reflowTimeSec = 45;
                                     r.holdTimeSec = 10;
-                                    r.fineTuneEnabled = true;
+                                    r.fineTuneEnabled = false;
                                     r.tuneSeq = g_calibSeq;
                                     AITuner::setDefaultGains(r);
                                     ensureRecipeGainsFromCalib(r);
@@ -904,7 +783,8 @@ static void uiTask(void* pvParameters) {
                                 if (s_listAction == 0 && !g_safety.canStart()) {
                                     blockedPasses = BLOCKED_MESSAGE_PASSES;
                                 } else if (s_listAction == 0) {
-                                    startRun(g_recipes[s_recipeCursor], STATE_RUNNING);
+                                    startRun(g_recipes[s_recipeCursor], STATE_RUNNING,
+                                             s_recipeCursor);
                                 } else {
                                     s_editRecipe = g_recipes[s_recipeCursor];
                                     s_recipeField = 0;
@@ -1066,11 +946,11 @@ static void uiTask(void* pvParameters) {
                             bakeRecipe.soakTimeSec = 0;
                             bakeRecipe.reflowTimeSec = s_editBake.durationMin * 60;
                             bakeRecipe.holdTimeSec = 0;
-                            bakeRecipe.fineTuneEnabled = true;
+                            bakeRecipe.fineTuneEnabled = false;
                             bakeRecipe.tuneSeq = g_calibSeq;
                             AITuner::setDefaultGains(bakeRecipe);
                             ensureRecipeGainsFromCalib(bakeRecipe);
-                            startRun(bakeRecipe, STATE_BAKING);
+                            startRun(bakeRecipe, STATE_BAKING, -1);
                         }
                         g_display.renderBakeSetup(s_editBake, s_bakeField);
                         break;
@@ -1170,31 +1050,13 @@ static void uiTask(void* pvParameters) {
                                     break;
                                 }
                                 s_calibRecipe = g_recipes[s_recipeCursor];
-                                s_calibRecipeIdx = s_recipeCursor;
-                                s_calibPhase = 0;
-                                for (int z = 0; z < PID_ZONES; z++) {
-                                    s_calibMaxHeatRates[z] = 0.0f;
-                                    s_calibMaxCoolRates[z] = 0.0f;
-                                    s_calibZoneVisited[z] = false;
-                                }
-                                s_calibCurrentRate = 0.0f;
-                                s_calibPrevTemp = 0.0f;
-                                s_calibZone = 0;
-                                s_calibElapsedSec = 0;
-                                s_calibPhaseStartMs = 0;
-                                s_calibHeatDeadTimeMs = 0;
-                                s_calibCoolDeadTimeMs = 0;
-                                s_calibDeadTimeMeasured = false;
-                                s_calibDone = false;
-                                s_calibOldRamp = s_calibRecipe.rampTimeSec;
-                                s_calibNewRamp = s_calibRecipe.rampTimeSec;
-                                s_calibOldReflow = s_calibRecipe.reflowTimeSec;
-                                s_calibNewReflow = s_calibRecipe.reflowTimeSec;
                                 g_pid.reset();
                                 g_tempReader.resetFilters();
                                 g_tempHistoryCount = 0;
                                 g_prevStage = STAGE_IDLE;
                                 g_prevZone = -1;
+                                s_calibTest.start(s_calibRecipe.peakTemp,
+                                                  (uint32_t)(esp_timer_get_time() / 1000));
                                 g_systemState = STATE_CALIB_TEST;
                             }
                         }
@@ -1204,24 +1066,21 @@ static void uiTask(void* pvParameters) {
                     case MENU_CALIB_RESULTS:
                         g_display.renderCalibTestResults(
                             s_calibOldRamp, s_calibNewRamp, s_calibOldReflow, s_calibNewReflow,
-                            s_calibMaxHeatRates, s_calibMaxCoolRates, s_calibHeatDeadTimeMs,
-                            s_calibCoolDeadTimeMs, g_recipeCount);
+                            s_calibTest.data().heatRate, s_calibTest.data().coolRate,
+                            s_calibTest.data().heatDeadTimeMs, s_calibTest.data().coolDeadTimeMs,
+                            g_recipeCount);
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
+                            g_calib = s_calibTest.data();
                             g_calibSeq++;
-                            applyCalibToAllRecipes(s_calibMaxHeatRates);
+                            applyCalibToAllRecipes(g_calib.heatRate);
                             saveSettings();
-                            saveCalibData(s_calibMaxHeatRates, s_calibMaxCoolRates,
-                                          s_calibHeatDeadTimeMs, s_calibCoolDeadTimeMs);
-                            float hDt = s_calibHeatDeadTimeMs / 1000.0f;
-                            float cDt = s_calibCoolDeadTimeMs / 1000.0f;
-                            g_tuner.setDeadTime(hDt, cDt);
-                            ESP_LOGI(TAG,
-                                     "Calib seq %lu saved & applied to all recipes, dead time "
-                                     "H:%lums C:%lums",
-                                     (unsigned long)g_calibSeq,
-                                     (unsigned long)s_calibHeatDeadTimeMs,
-                                     (unsigned long)s_calibCoolDeadTimeMs);
+                            saveCalibData(g_calib.heatRate, g_calib.coolRate,
+                                          g_calib.heatDeadTimeMs, g_calib.coolDeadTimeMs);
+                            g_tuner.setDeadTime(g_calib.heatDeadTimeMs / 1000.0f,
+                                                g_calib.coolDeadTimeMs / 1000.0f);
+                            ESP_LOGI(TAG, "Calib seq %lu saved and applied to all recipes",
+                                     (unsigned long)g_calibSeq);
                             g_menuScreen = MENU_CALIB_SUBMENU;
                         }
                         if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
@@ -1256,8 +1115,8 @@ static void uiTask(void* pvParameters) {
                             s_calibInfoPage = (s_calibInfoPage + 1) % 3;
                         }
                         g_display.renderCalibInfo(s_calibInfoRecipeIdx, g_recipeCount, g_recipes,
-                                                  s_calibMaxHeatRates, s_calibMaxCoolRates,
-                                                  s_calibHeatDeadTimeMs, s_calibCoolDeadTimeMs,
+                                                  g_calib.heatRate, g_calib.coolRate,
+                                                  g_calib.heatDeadTimeMs, g_calib.coolDeadTimeMs,
                                                   s_calibInfoPage);
                         break;
 
@@ -1288,17 +1147,19 @@ static void uiTask(void* pvParameters) {
                     g_pid.setRawHeaterPower(0.0f);
                     g_pid.setRawCoolingPower(0.0f);
                     g_pid.reset();
-                    s_calibDone = true;
                     g_systemState = STATE_MENU;
                     g_menuScreen = MENU_CALIB_SUBMENU;
                 }
                 {
-                    bool isCooling = (s_calibPhase == 1);
-                    float maxRate = isCooling ? s_calibMaxCoolRates[s_calibZone]
-                                              : s_calibMaxHeatRates[s_calibZone];
-                    g_display.renderCalibTestRunning(
-                        isCooling, s_calibZone + 1, localTelemetry.actualTemp, maxRate,
-                        s_calibCurrentRate, s_calibElapsedSec, g_tempHistory, g_tempHistoryCount);
+                    const bool isCooling = s_calibTest.isCooling();
+                    const int band = s_calibTest.band();
+                    const CalibData& measured = s_calibTest.data();
+                    const float maxRate =
+                        isCooling ? -measured.coolRate[band] : measured.heatRate[band];
+                    g_display.renderCalibTestRunning(isCooling, band + 1, localTelemetry.actualTemp,
+                                                     maxRate, s_calibTest.currentRate(),
+                                                     s_calibTest.elapsedSec(), g_tempHistory,
+                                                     g_tempHistoryCount);
                 }
                 break;
 
@@ -1372,17 +1233,17 @@ extern "C" void app_main() {
     g_buttons.init();
     g_buzzer.init();
 
+    // Calibration first, because loading the recipes may need it
+    loadCalibData(g_calib.heatRate, g_calib.coolRate, g_calib.heatDeadTimeMs,
+                  g_calib.coolDeadTimeMs);
     loadSettings();
     g_tempReader.setCalibrationOffset(0, g_settings.tc1Offset);
     g_tempReader.setCalibrationOffset(1, g_settings.tc2Offset);
     {
-        uint32_t hDt = 0, cDt = 0;
-        loadCalibData(s_calibMaxHeatRates, s_calibMaxCoolRates, hDt, cDt);
-        s_calibHeatDeadTimeMs = hDt;
-        s_calibCoolDeadTimeMs = cDt;
-        g_tuner.setDeadTime(hDt / 1000.0f, cDt / 1000.0f);
-        ESP_LOGI(TAG, "Calib data loaded, dead time H:%lums C:%lums, calibSeq=%lu",
-                 (unsigned long)hDt, (unsigned long)cDt, (unsigned long)g_calibSeq);
+        g_tuner.setDeadTime(g_calib.heatDeadTimeMs / 1000.0f, g_calib.coolDeadTimeMs / 1000.0f);
+        ESP_LOGI(TAG, "Dead time H:%lums C:%lums, calibSeq=%lu",
+                 (unsigned long)g_calib.heatDeadTimeMs, (unsigned long)g_calib.coolDeadTimeMs,
+                 (unsigned long)g_calibSeq);
     }
 
     g_pid.measureLineFrequency();
