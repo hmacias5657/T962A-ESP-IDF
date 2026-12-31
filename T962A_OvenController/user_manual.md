@@ -330,6 +330,7 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 | "Controller restarted" | The firmware crashed or stopped responding | Connect the serial monitor to see the cause before using the oven again |
 | Buzzer constant | The E-STOP alarm sounds until the stop is acknowledged | Follow **E-STOP Recovery** |
 | "Recipe list full!" | 10 recipes are already stored | Delete or edit an existing recipe |
+| "No recipes yet" | No recipe is stored | Select **Create Recipe** |
 | "Name already used" | Another recipe has this name | Choose another name |
 | "Saving failed!" | The settings memory is full or faulty | Try again. If it keeps failing, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
 | "Settings not loaded!" | The settings memory could not be opened | Restart. If it keeps appearing, erase and flash again as above |

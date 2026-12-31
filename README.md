@@ -57,11 +57,17 @@ T962A_OvenController/
 │   ├── CMakeLists.txt          # Component registration
 │   ├── Config.h                # Pin mappings, constants, limits, firmware version
 │   ├── SharedData.h            # Structs, enums, recipes
-│   ├── main.cpp                # app_main(), task creation
+│   ├── main.cpp                # app_main(), the two tasks and the queues between them
+│   ├── OvenLink.h              # Messages between the control and UI tasks
+│   ├── OvenControl.h/.cpp      # Control task: runs, calibration and stops
+│   ├── OvenUi.h/.cpp           # UI task: menus and keys
+│   ├── Storage.h/.cpp          # Recipes, settings and calibration in flash
+│   ├── SafetyMonitor.h/.cpp    # Decides when everything must stop
 │   ├── BresenhamPID.h/.cpp     # ZC ISR, dual Bresenham, PID with feedforward + filtered derivative
 │   ├── TemperatureReader.h/.cpp# ADS1015 I2C reads, EMA filter, calibration offsets
 │   ├── ProfileEngine.h/.cpp    # 5-stage linear interpolation + ramp rate for feedforward
 │   ├── RecipeRecord.h/.cpp     # Stored recipe format with version and checksum, range checks
+│   ├── RecipeCalibration.h/.cpp # Applies a calibration to the recipes
 │   ├── RecipeList.h/.cpp       # Rename, delete and name recipes
 │   ├── TempHistory.h           # Latest temperatures for the graph
 │   ├── CalibrationTest.h/.cpp  # Measures heating and cooling rates per temperature band
@@ -70,6 +76,7 @@ T962A_OvenController/
 │   ├── ButtonDebouncer.h/.cpp  # 50ms debounce, 6 keys
 │   ├── Buzzer.h/.cpp           # 6 buzzer patterns
 │   └── ADS1015_Driver.h/.cpp   # Direct I2C ADS1015 (no Adafruit)
+├── test/                       # Tests that run on a computer, with a simulated oven and display
 └── components/
     └── u8g2/                   # U8G2 v2.36.19 display library + ESP-IDF GPIO callbacks
 ```
@@ -91,6 +98,14 @@ idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
 Project settings come from `sdkconfig.defaults`. An existing local `sdkconfig` takes precedence over it, so after pulling a change to the defaults run `idf.py set-target esp32` again. This regenerates `sdkconfig`, keeps the previous one as `sdkconfig.old`, and clears the build directory.
+
+### Tests
+The tests need only CMake and a C++ compiler. They run the whole firmware except `main.cpp` with a simulated oven, keys, display and flash memory:
+```bash
+cd T962A_OvenController/test
+cmake -B build && cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
 
 ### Firmware Versioning (Auto Post-Build)
 The `rename_firmware.py` script runs **automatically** during `idf.py build`, whenever a new firmware binary is generated. It reads the version from `Config.h` and creates:

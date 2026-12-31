@@ -1,17 +1,18 @@
 #pragma once
 
 #include "SharedData.h"
+#include "OvenLink.h"
 #include "ADS1015_Driver.h"
 #include "driver/i2c_master.h"
 
-class TemperatureReader {
+class TemperatureReader : public TemperatureSource {
 public:
     TemperatureReader();
     void init(i2c_master_bus_handle_t bus);
-    TemperatureData readSensors();
-    void setCalibrationOffset(int sensor, float offset);
+    TemperatureData readSensors() override;
+    void setCalibrationOffset(int sensor, float offset) override;
     float getCalibrationOffset(int sensor) const;
-    void resetFilters();
+    void resetFilters() override;
 
 private:
     ADS1015_Driver _ads;

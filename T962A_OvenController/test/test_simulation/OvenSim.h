@@ -38,10 +38,14 @@ public:
 
     // Lets one control interval pass, with the power that the real interrupt switches
     void advance() {
+        advance(BRESENHAM_CYCLES);
+    }
+    void advance(int halfCycles, bool mainsSignal = true, bool heaterStuck = false) {
         const float dt = BresenhamPID::getHalfCycleUs() * 1e-6f;
-        for (int i = 0; i < BRESENHAM_CYCLES; i++) {
-            BresenhamPID::handleZeroCrossing(nullptr);
-            const float heater = g_stubGpioLevel[PIN_SSR_GATE];
+        for (int i = 0; i < halfCycles; i++) {
+            if (mainsSignal)
+                BresenhamPID::handleZeroCrossing(nullptr);
+            const float heater = heaterStuck ? 1.0f : g_stubGpioLevel[PIN_SSR_GATE];
             const float fan = g_stubGpioLevel[PIN_COOLING_FAN_SSR];
             _element += (heater - _element) * dt / _m.elementLag;
             const float loss = _m.heatRate / (_m.maxTemp - 25.0f);
@@ -54,7 +58,7 @@ public:
                 _delay.pop_front();
             }
         }
-        time += dt * BRESENHAM_CYCLES;
+        time += dt * halfCycles;
     }
     float oven() const {
         return _oven;
@@ -71,11 +75,11 @@ private:
     std::deque<float> _delay;
 };
 
-// Runs a calibration the way calibStep() in main.cpp does
+// Runs a calibration the way OvenControl does
 static inline CalibData runCalibration(const OvenModel& m, float peakTemp) {
     BresenhamPID pid;
     pid.reset();
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
     OvenSim oven(m);
     CalibrationTest test;
     const uint32_t startMs = 5000000; // long after power-up
@@ -92,13 +96,13 @@ static inline CalibData runCalibration(const OvenModel& m, float peakTemp) {
     return test.data();
 }
 
-// Runs a recipe the way runStep() in main.cpp does. Errors are recorded from observeFrom to
+// Runs a recipe the way OvenControl does. Errors are recorded from observeFrom to
 // observeTo seconds.
 static inline SimResult runRecipe(const ReflowRecipe& r, const OvenModel& m, float observeFrom = 0,
                                   float observeTo = 0, const CalibData* calib = nullptr) {
     BresenhamPID pid;
     pid.reset();
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
     ProfileEngine profile;
     profile.loadRecipe(r);
     OvenSim oven(m);

@@ -7,7 +7,7 @@
 void setUp(void) {
     BresenhamPID pid;
     pid.reset();
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
 }
 
 struct OnCounts {
@@ -178,7 +178,7 @@ void test_estop_acknowledge_leaves_outputs_off(void) {
     startFullPower(pid);
     pid.emergencyStop();
     pid.reset();
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
     TEST_ASSERT_FALSE(pid.isEstopped());
     assertOutputsStayOff();
 }
@@ -196,7 +196,7 @@ void test_estop_blocks_all_output_writes(void) {
     pid.setGains({1.0f, 0.0f, 0.0f});
     pid.compute(100.0f, 1.0f);
     // Writes refused during the stop must not take effect after it is acknowledged
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
     assertOutputsStayOff();
 }
 
@@ -222,7 +222,7 @@ void test_reset_and_outputsOff_stop_power(void) {
 void test_heater_works_again_after_acknowledge(void) {
     BresenhamPID pid;
     pid.emergencyStop();
-    pid.clearEmergencyStop();
+    pid.clearEmergencyStop(pid.stopCount());
     pid.setRawHeaterPower(0.5f);
     TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES / 2, runPowerWindow().heater);
 }

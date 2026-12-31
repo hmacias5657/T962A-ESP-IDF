@@ -4,9 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-typedef int esp_err_t;
-#define ESP_OK 0
-#define ESP_FAIL -1
+#include "esp_err.h"
 
 typedef void* i2c_master_bus_handle_t;
 typedef void* i2c_master_dev_handle_t;

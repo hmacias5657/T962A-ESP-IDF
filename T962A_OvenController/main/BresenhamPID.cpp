@@ -17,6 +17,7 @@ static const float D_FILTER_ALPHA = 0.3f;
 static portMUX_TYPE s_outputLock = portMUX_INITIALIZER_UNLOCKED;
 
 volatile bool BresenhamPID::_estopped = false;
+volatile uint32_t BresenhamPID::_stopCount = 0;
 volatile uint32_t BresenhamPID::_zcTotal = 0;
 volatile int BresenhamPID::_heaterOnCycles = 0;
 volatile int BresenhamPID::_coolingOnCycles = 0;
@@ -166,19 +167,27 @@ float BresenhamPID::getCoolingOutput() const {
 void BresenhamPID::emergencyStop() {
     portENTER_CRITICAL(&s_outputLock);
     _estopped = true;
+    _stopCount = _stopCount + 1;
     forceOutputsOffLocked();
     portEXIT_CRITICAL(&s_outputLock);
     ESP_LOGW(TAG, "EMERGENCY STOP ACTIVATED");
 }
 
-void BresenhamPID::clearEmergencyStop() {
+bool BresenhamPID::clearEmergencyStop(uint32_t acknowledgedCount) {
     portENTER_CRITICAL(&s_outputLock);
     forceOutputsOffLocked();
-    _estopped = false;
+    const bool current = acknowledgedCount == _stopCount;
+    if (current)
+        _estopped = false;
     portEXIT_CRITICAL(&s_outputLock);
+    return current;
 }
 
-bool BresenhamPID::isEstopped() const {
+uint32_t BresenhamPID::stopCount() {
+    return _stopCount;
+}
+
+bool BresenhamPID::isEstopped() {
     return _estopped;
 }
 

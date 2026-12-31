@@ -22,10 +22,13 @@ public:
     float getOutput() const;
     float getCoolingOutput() const;
     // Turns both outputs off and keeps them off until clearEmergencyStop().
-    void emergencyStop();
-    // Call only when the user acknowledges the stop. Outputs stay off until set again.
-    void clearEmergencyStop();
-    bool isEstopped() const;
+    static void emergencyStop();
+    static bool isEstopped();
+    // Number of stops so far
+    static uint32_t stopCount();
+    // Call only when the user acknowledges the stop. Outputs stay off until set again. Returns
+    // false, and stays stopped, if there was another stop after the acknowledged one.
+    static bool clearEmergencyStop(uint32_t acknowledgedCount);
     // Turns both outputs off now, without latching.
     void outputsOff();
     // Clears controller state and turns outputs off. Does not release an emergency stop.
@@ -65,6 +68,7 @@ private:
     static void forceOutputsOffLocked();
 
     static volatile bool _estopped;
+    static volatile uint32_t _stopCount;
 
     static volatile uint32_t _zcTotal;
     static volatile int _heaterOnCycles;

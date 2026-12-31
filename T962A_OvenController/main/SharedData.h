@@ -15,37 +15,6 @@ enum ReflowStage : uint8_t {
     STAGE_FAULT
 };
 
-// System state
-enum SystemState : uint8_t {
-    STATE_MENU = 0,
-    STATE_RUNNING,
-    STATE_BAKING,
-    STATE_CALIBRATION,
-    STATE_EDIT_RECIPE,
-    STATE_SETTINGS,
-    STATE_ESTOP,
-    STATE_CALIB_TEST
-};
-
-// Menu screen IDs
-enum MenuScreen : uint8_t {
-    MENU_MAIN = 0,
-    MENU_RECIPE_LIST,
-    MENU_RECIPE_EDIT,
-    MENU_RECIPE_ACTIONS,
-    MENU_RECIPE_RENAME,
-    MENU_RECIPE_DELETE,
-    MENU_RUN_DISPLAY,
-    MENU_BAKE_SETUP,
-    MENU_SETTINGS,
-    MENU_CALIBRATION,
-    MENU_PLOT,
-    MENU_CALIB_SUBMENU,
-    MENU_CALIB_RECIPE_LIST,
-    MENU_CALIB_RESULTS,
-    MENU_CALIB_INFO
-};
-
 struct PidGains {
     float kp;
     float ki;

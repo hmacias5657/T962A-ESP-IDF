@@ -1,10 +1,7 @@
 #pragma once
 // Only what the SPI part of the display driver needs to compile. The KS0108 does not use it.
 #include <cstddef>
-typedef int esp_err_t;
-#ifndef ESP_OK
-#define ESP_OK 0
-#endif
+#include "../esp_err.h"
 typedef void* spi_device_handle_t;
 struct spi_device_interface_config_t {
     int mode;

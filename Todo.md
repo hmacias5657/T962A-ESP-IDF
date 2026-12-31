@@ -30,7 +30,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 ## Phase 1: Safety
 
 - [x] **S1** Keep outputs off after E-STOP, fault and acknowledge (host-tested; hardware check in H2)
-- [~] **S2** Make the control task sole owner of outputs and state: stop now blocks all writes and idle forces outputs off; shared state remains
+- [x] **S2** Make the control task sole owner of outputs and state. Only the E-STOP acts directly, so that it is not delayed
 - [x] **S3** Read thermocouple 2 from the correct ADC channel
 - [x] **S4** Wait for ADC conversion and handle I2C errors
 - [x] **S5** Correct thermocouple scaling and offset for the AD8495 (1.25 V assumed; measure the real modules in H3)
@@ -81,11 +81,11 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 4: Structure, tests and documentation
 
-- [ ] **Q1** Split `main.cpp` into modules
-- [ ] **Q2** Replace shared globals with messages between tasks
-- [ ] **Q3** Put hardware access behind interfaces
+- [x] **Q1** Split `main.cpp` into modules
+- [x] **Q2** Replace shared globals with messages between tasks
+- [x] **Q3** Put hardware access behind interfaces
 - [ ] **Q4** Strengthen weak tests
-- [ ] **Q5** Add missing tests and a thermal simulation
+- [x] **Q5** Add missing tests and a thermal simulation
 - [ ] **Q6** Remove unused code; run `clang-tidy` in CI
 - [ ] **Q7** Correct the README and manual; keep one README
 - [ ] **Q8** Add project licence (needs D6) and U8g2 licence text
@@ -122,3 +122,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | C9 to C13, C15: profile waits for the oven, tuning rules and saving, calibration in its own class, lookup by temperature | Firmware builds; new unit and simulated-oven tests pass and fail when the changes are removed; saving, menus and display in `main.cpp` compiled and reviewed only |
 | 2026-12-31 | U1, U2, U3, U5, U7, U8, U11 and part of U12: recipe records with checksum and automatic conversion, checked settings, save errors shown, buzzer, Max Bake, stop with S, rolling graph, temperatures on the stop screen. U4 and U10 were done earlier | Firmware builds; 8 of 8 host test programs pass; new tests fail when the fixes are removed; conversion, saving, menus and display in `main.cpp` compiled and reviewed only |
 | 2026-12-31 | U6, U9, U12, U13: thermocouple offsets, layouts that fit, rename and delete, key repeat, display driver faults | Firmware builds; 11 of 11 host test programs pass, including all screens on a simulated KS0108; new tests fail when the fixes are removed; menu handling in `main.cpp` compiled and reviewed only; not tried on a real display |
+| 2026-12-31 | Q1, Q2, Q3, Q5, rest of S2: `main.cpp` split into control, user interface and storage; tasks exchange messages; an acknowledgement applies only to the stop that was seen | Firmware builds; 13 of 13 host test programs pass, now including runs, bake, calibration, faults, E-STOP, menus and saving with a simulated oven; new tests fail when the code is broken; task switching in `main.cpp` only compiled and reviewed |

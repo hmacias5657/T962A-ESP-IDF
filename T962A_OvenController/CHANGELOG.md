@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file.
 - **Safety:** temperatures are scaled for AD8495 amplifiers (5 mV/°C, 1.25 V offset). The previous 10 mV/°C would have shown about half the real value.
 - Project settings are now committed in `sdkconfig.defaults`: 4 MB flash, custom partition table, 240 MHz CPU, watchdog. An existing local `sdkconfig` must be regenerated with `idf.py set-target esp32` to pick them up.
 - The custom partition table is now actually used. The `nvs2` partition was reduced to 128 KB so that the table fits in 4 MB of flash. Settings saved by earlier builds may be lost, because those used the default table.
+- The control and display tasks exchange messages instead of sharing variables. `main.cpp` is split into run control, user interface and storage.
+- "No recipes yet" is shown when a list of recipes is empty.
 - ESP-IDF is pinned to 5.2.x (5.2.2 in CI).
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
@@ -57,6 +59,7 @@ All notable changes to this project will be documented in this file.
 - Mains frequency is measured correctly (it read about 5% too high), and implausible values are rejected.
 - Bake mode starts at its target temperature instead of 25 °C.
 - The display is initialised before the UI task uses it. The previous order could crash at startup.
+- **Safety:** acknowledging a stop can no longer clear a second stop that happens at the same moment.
 - **Safety:** both outputs are switched off as the first step at startup.
 - **Safety:** the heater and fan switched back on after an E-STOP or fault, and could stay on after it was acknowledged. A stop now blocks both outputs until it is acknowledged, and they stay off afterwards. Tested on a computer only, not on hardware.
 - **Safety:** outputs are forced off whenever no run or calibration test is active, including after a calibration test is stopped.
