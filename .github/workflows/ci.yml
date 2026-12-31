@@ -33,7 +33,10 @@ jobs:
       - name: Build firmware
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
+          # The image ships an older version that cannot read dependencies.lock
+          python -m pip install idf-component-manager==2.4.10
           cd T962A_OvenController
           idf.py set-target esp32
           idf.py build
