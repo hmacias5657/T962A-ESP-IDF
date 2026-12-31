@@ -23,7 +23,8 @@ ProfileEngine::ProfileEngine()
       _waitedUs(0),
       _maxWaitUs(0),
       _waiting(false),
-      _waitingForPeak(false) {
+      _waitingForPeak(false),
+      _aborted(false) {
     _recipe = ReflowRecipe();
 }
 
@@ -40,6 +41,22 @@ void ProfileEngine::start(int64_t nowUs, uint32_t maxWaitSec) {
     _maxWaitUs = (int64_t)maxWaitSec * 1000000;
     _waiting = false;
     _waitingForPeak = false;
+    _aborted = false;
+}
+
+void ProfileEngine::abort() {
+    if (!_loaded || _aborted)
+        return;
+    _aborted = true;
+    _waiting = false;
+    _waitingForPeak = false;
+    const int64_t cooldownStartUs = (int64_t)(getTotalDuration() - COOLDOWN_DURATION_SEC) * 1000000;
+    if (_elapsedUs < cooldownStartUs)
+        _elapsedUs = cooldownStartUs;
+}
+
+bool ProfileEngine::wasAborted() const {
+    return _aborted;
 }
 
 void ProfileEngine::update(int64_t nowUs, float temp) {
@@ -55,8 +72,8 @@ void ProfileEngine::update(int64_t nowUs, float temp) {
     const int64_t reflowEndUs =
         (int64_t)(_recipe.rampTimeSec + _recipe.soakTimeSec + _recipe.reflowTimeSec) * 1000000;
     // A bake has no rise to a peak, so it does not wait at its end
-    const bool peakDue = _recipe.peakTemp > _recipe.soakTemp && _elapsedUs <= reflowEndUs &&
-                         _elapsedUs + step > reflowEndUs;
+    const bool peakDue = !_aborted && _recipe.peakTemp > _recipe.soakTemp &&
+                         _elapsedUs <= reflowEndUs && _elapsedUs + step > reflowEndUs;
 
     _waitingForPeak = peakDue && temp < _recipe.peakTemp - PEAK_REACHED_C;
     _waiting = _waitingForPeak || (heating && temp < getSetpoint(t) - PROFILE_MAX_LAG_C);
@@ -82,12 +99,16 @@ bool ProfileEngine::waitedTooLong() const {
 }
 
 ReflowStage ProfileEngine::currentStage(float temp) const {
+    if (_aborted && temp <= COOLDOWN_END_C)
+        return STAGE_COMPLETE;
     return _waitingForPeak ? STAGE_REFLOW : getStage(elapsedSec(), temp);
 }
 
 float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {
     if (!_loaded)
         return 0.0f;
+    if (_aborted)
+        return AMBIENT_TEMP;
 
     uint32_t t = elapsedSec;
 

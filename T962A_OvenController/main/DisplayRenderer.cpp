@@ -161,7 +161,7 @@ void DisplayRenderer::renderMainMenu(int cursor) {
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry) {
+void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry, const char* hint) {
     u8g2_FirstPage(&_display);
     do {
         const char* stageNames[] = {"IDLE", "PREHEAT",  "SOAK", "REFLOW",
@@ -209,14 +209,17 @@ void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry) {
             spRatio = 1.0f;
         int spx = sgx + 1 + (int)((sgw - 2) * spRatio);
         u8g2_DrawLine(&_display, spx, sgy, spx, sgy + sgh - 1);
+        u8g2_DrawStr(&_display, 0, 57, hint);
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::renderLivePlot(const float* history, uint32_t count, float setpoint) {
+void DisplayRenderer::renderLivePlot(const float* history, uint32_t count, float setpoint,
+                                     const char* hint) {
     u8g2_FirstPage(&_display);
     do {
         snprintf(_buf, sizeof(_buf), "Plot SP:%.0f%s", toDisplayUnit(setpoint), unitSuffix());
         u8g2_DrawStr(&_display, 0, 0, _buf);
+        u8g2_DrawStr(&_display, 0, 8, hint);
         drawTempGraph(history, count, setpoint);
     } while (u8g2_NextPage(&_display));
 }
@@ -296,7 +299,8 @@ void DisplayRenderer::renderSettings(const SystemSettings& settings, int field) 
                  settings.maxBakeMin);
         u8g2_DrawStr(&_display, 0, 20, _buf);
 
-        u8g2_DrawStr(&_display, 0, 36, "[L] Back  [R] Toggle");
+        u8g2_DrawStr(&_display, 0, 36, "^v:Change  >:Next");
+        u8g2_DrawStr(&_display, 0, 44, "<:Save and back");
     } while (u8g2_NextPage(&_display));
 }
 
@@ -509,12 +513,16 @@ void DisplayRenderer::renderCalibInfo(int recipeIdx, int recipeCount, const Refl
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::renderEstop(const char* reason, const char* line1, const char* line2) {
+void DisplayRenderer::renderEstop(const char* reason, const char* line1, const char* line2,
+                                  const TemperatureData& temps) {
     u8g2_FirstPage(&_display);
     do {
         u8g2_DrawStr(&_display, 5, 8, "EMERGENCY STOP");
         u8g2_DrawHLine(&_display, 0, 20, DISPLAY_WIDTH);
-        u8g2_DrawStr(&_display, 5, 28, reason);
+        u8g2_DrawStr(&_display, 5, 24, reason);
+        snprintf(_buf, sizeof(_buf), "TC1:%.0f%s TC2:%.0f%s", toDisplayUnit(temps.tc1),
+                 unitSuffix(), toDisplayUnit(temps.tc2), unitSuffix());
+        u8g2_DrawStr(&_display, 5, 33, _buf);
         u8g2_DrawStr(&_display, 5, 44, line1);
         u8g2_DrawStr(&_display, 5, 52, line2);
     } while (u8g2_NextPage(&_display));

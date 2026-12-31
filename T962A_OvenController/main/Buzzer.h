@@ -21,11 +21,9 @@ public:
     bool isPlaying() const;
 
 private:
-    BuzzerPattern _activePattern;
-    uint32_t _patternStart;
-    uint32_t _lastToggle;
-    bool _state;
-    int _step;
+    // play() may be called by either task, update() by the UI task
+    volatile BuzzerPattern _activePattern;
+    volatile uint32_t _patternStart;
     uint32_t getMillis() const;
     void setOutput(bool on);
 };

@@ -317,6 +317,44 @@ void test_bake_time_starts_when_the_oven_is_hot(void) {
     TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.currentStage(105.0f));
 }
 
+void test_abort_goes_to_cooldown_and_never_heats_again(void) {
+    for (int hold = 0; hold <= 15; hold += 15) {
+        ReflowRecipe r = makeTestRecipe();
+        r.holdTimeSec = (uint16_t)hold;
+        ProfileEngine pe;
+        pe.loadRecipe(r);
+        int64_t now = 0;
+        pe.start(now, 300);
+        follow(pe, now, 60.0f, 0.0f);
+        pe.abort();
+        TEST_ASSERT_TRUE(pe.wasAborted());
+        for (int i = 0; i < 20; i++) {
+            now += 2000000;
+            pe.update(now, 150.0f);
+            TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.currentStage(150.0f));
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, 25.0f, pe.getSetpoint(pe.elapsedSec()));
+        }
+        TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE, pe.currentStage(COOLDOWN_END_C - 1.0f));
+        pe.start(now, 300);
+        TEST_ASSERT_FALSE(pe.wasAborted());
+        TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.currentStage(25.0f));
+    }
+}
+
+void test_abort_during_a_wait_ends_the_wait(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    int64_t now = 0;
+    pe.start(now, 300);
+    follow(pe, now, 200.0f, 5.0f);
+    TEST_ASSERT_TRUE(pe.isWaiting());
+    pe.abort();
+    now += 2000000;
+    pe.update(now, 200.0f);
+    TEST_ASSERT_FALSE(pe.isWaiting());
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.currentStage(200.0f));
+}
+
 void test_bake_starts_at_its_target(void) {
     ReflowRecipe r = makeTestRecipe();
     r.rampTimeSec = 0;
@@ -399,5 +437,7 @@ int main(void) {
     RUN_TEST(test_hold_starts_only_at_peak_temperature);
     RUN_TEST(test_cooldown_never_waits);
     RUN_TEST(test_bake_time_starts_when_the_oven_is_hot);
+    RUN_TEST(test_abort_goes_to_cooldown_and_never_heats_again);
+    RUN_TEST(test_abort_during_a_wait_ends_the_wait);
     return UNITY_END();
 }

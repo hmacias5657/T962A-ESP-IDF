@@ -112,6 +112,17 @@
 #define NVS_NAMESPACE "reflow"
 #define MAX_RECIPES 10
 #define MAX_RECIPE_NAME_LEN 24
+
+// Limits for recipe times and settings, used by the menus and when loading saved values
+#define MAX_RAMP_SEC 600
+#define MAX_SOAK_SEC 300
+#define MAX_REFLOW_SEC 300
+#define MAX_HOLD_SEC 120
+#define DEFAULT_SOAK_SEC 60
+#define MIN_BAKE_LIMIT_MIN 5
+#define MAX_BAKE_LIMIT_MIN 999
+#define MAX_TC_OFFSET_C 20.0f
+
 #define NVS_CALIB_NAMESPACE "calib"
 
 // Calibration test

@@ -65,18 +65,18 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 3: Data and user interface
 
-- [ ] **U1** Save soak time; use versioned recipe records
-- [ ] **U2** Validate stored values and report save errors
-- [ ] **U3** Switch the buzzer off after patterns and on acknowledge
-- [ ] **U4** Initialise the display before starting the UI task
-- [ ] **U5** Make Max Bake selectable
+- [x] **U1** Save soak time; use versioned recipe records
+- [x] **U2** Validate stored values and report save errors
+- [x] **U3** Switch the buzzer off after patterns and on acknowledge
+- [x] **U4** Initialise the display before starting the UI task
+- [x] **U5** Make Max Bake selectable
 - [ ] **U6** Implement thermocouple offset adjustment
-- [ ] **U7** Add a normal way to stop a run
-- [ ] **U8** Make the temperature plot roll
+- [x] **U7** Add a normal way to stop a run
+- [x] **U8** Make the temperature plot roll
 - [ ] **U9** Fit all text on the screen
-- [ ] **U10** Show applied heater power, including feedforward
-- [ ] **U11** Show the cause on the fault screen
-- [ ] **U12** Rename and delete recipes; "list full" message
+- [x] **U10** Show applied heater power, including feedforward
+- [x] **U11** Show the cause on the fault screen
+- [ ] **U12** Rename and delete recipes; "list full" message (message done)
 
 ## Phase 4: Structure, tests and documentation
 
@@ -119,3 +119,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | C1, C2, C3, C5, C6, C7: run start, cooling direction, cooldown fan, hold stage, real-time clock, mains frequency; cooldown extended until below 100 °C | Firmware builds; 12 new tests pass and fail when the fixes are removed; changes in `main.cpp` compiled and reviewed only |
 | 2026-12-31 | C8, C14, D5: gains in percent, no integral build-up, pulses spread in full cycles, SIMC calibration rule, preheat temperature used | Firmware builds; new unit tests and simulated-oven tests pass and fail when the changes are removed; not checked on hardware |
 | 2026-12-31 | C9 to C13, C15: profile waits for the oven, tuning rules and saving, calibration in its own class, lookup by temperature | Firmware builds; new unit and simulated-oven tests pass and fail when the changes are removed; saving, menus and display in `main.cpp` compiled and reviewed only |
+| 2026-12-31 | U1, U2, U3, U5, U7, U8, U11 and part of U12: recipe records with checksum and automatic conversion, checked settings, save errors shown, buzzer, Max Bake, stop with S, rolling graph, temperatures on the stop screen. U4 and U10 were done earlier | Firmware builds; 8 of 8 host test programs pass; new tests fail when the fixes are removed; conversion, saving, menus and display in `main.cpp` compiled and reviewed only |

@@ -21,6 +21,8 @@
 #include "TemperatureReader.h"
 #include "SafetyMonitor.h"
 #include "ProfileEngine.h"
+#include "RecipeRecord.h"
+#include "TempHistory.h"
 #include "AITuner.h"
 #include "DisplayRenderer.h"
 #include "ButtonDebouncer.h"
@@ -46,8 +48,10 @@ static int32_t g_recipeCount = 0;
 static SystemState g_systemState = STATE_MENU;
 static volatile StopReason g_stopReason = STOP_NONE; // shown on the stop screen
 static MenuScreen g_menuScreen = MENU_MAIN;
-static float g_tempHistory[480];
-static uint32_t g_tempHistoryCount = 0;
+static TempHistory g_tempHistory;
+static TemperatureData g_lastTemps;              // latest sample, for the stop screen
+static volatile bool g_stopRequested = false;    // set by the UI to end a run normally
+static const char* volatile g_message = nullptr; // problem to show in the menu, set by any task
 static uint32_t g_calibSeq = 0;
 
 // Navigation state
@@ -97,10 +101,80 @@ static void ensureRecipeGainsFromCalib(ReflowRecipe& recipe) {
 }
 
 // NVS helpers
+// Recipes were stored as one value per key before version 1 of RecipeRecord. Soak time was not
+// stored at all, and the gains had another scale, so these get default values.
+static bool loadLegacyRecipe(nvs_handle_t nvs, int index, ReflowRecipe& recipe) {
+    char key[16];
+    int32_t val = 0;
+    recipe = ReflowRecipe();
+
+    size_t len = sizeof(recipe.name);
+    snprintf(key, sizeof(key), "r%d_name", index);
+    if (nvs_get_str(nvs, key, recipe.name, &len) != ESP_OK)
+        return false;
+
+    const struct {
+        const char* name;
+        float* value;
+    } temps[] = {
+        {"pre", &recipe.preheatTemp}, {"soak", &recipe.soakTemp}, {"peak", &recipe.peakTemp}};
+    for (const auto& t : temps) {
+        snprintf(key, sizeof(key), "r%d_%s", index, t.name);
+        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
+            *t.value = val / 100.0f;
+    }
+    const struct {
+        const char* name;
+        uint16_t* value;
+    } times[] = {{"ramp", &recipe.rampTimeSec},
+                 {"refl", &recipe.reflowTimeSec},
+                 {"hold", &recipe.holdTimeSec}};
+    for (const auto& t : times) {
+        snprintf(key, sizeof(key), "r%d_%s", index, t.name);
+        if (nvs_get_i32(nvs, key, &val) == ESP_OK && val >= 0 && val <= UINT16_MAX)
+            *t.value = (uint16_t)val;
+    }
+    recipe.soakTimeSec = DEFAULT_SOAK_SEC;
+    AITuner::setDefaultGains(recipe);
+    sanitizeRecipe(recipe);
+    return true;
+}
+
+static void eraseLegacyRecipe(nvs_handle_t nvs, int index) {
+    static const char* const NAMES[] = {"name", "pre",  "soak",   "peak",   "ramp",
+                                        "refl", "hold", "tuneEn", "tuneSeq"};
+    static const char* const GAINS[] = {"kp", "ki", "kd", "ckp", "cki", "ckd"};
+    char key[16];
+    for (const char* name : NAMES) {
+        snprintf(key, sizeof(key), "r%d_%s", index, name);
+        nvs_erase_key(nvs, key); // a missing key is fine
+    }
+    for (int z = 0; z < PID_ZONES; z++) {
+        for (const char* gain : GAINS) {
+            snprintf(key, sizeof(key), "r%d_z%d_%s", index, z, gain);
+            nvs_erase_key(nvs, key);
+        }
+    }
+}
+
+static esp_err_t saveRecipe(nvs_handle_t nvs, int index, const ReflowRecipe& recipe) {
+    char key[16];
+    snprintf(key, sizeof(key), "rec%d", index);
+    RecipeRecord record;
+    encodeRecipe(recipe, record);
+    return nvs_set_blob(nvs, key, &record, sizeof(record));
+}
+
 static void loadSettings() {
+    g_settings.maxBakeMin = 300;
+
     nvs_handle_t nvs;
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK)
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Cannot open settings: %s", esp_err_to_name(err));
+        g_message = "Settings not loaded!";
         return;
+    }
 
     uint8_t useF = 0;
     nvs_get_u8(nvs, "useF", &useF);
@@ -114,187 +188,141 @@ static void loadSettings() {
 
     int32_t maxBake = 300;
     nvs_get_i32(nvs, "maxBakeMin", &maxBake);
-    g_settings.maxBakeMin = (uint16_t)maxBake;
+    g_settings.maxBakeMin = (maxBake > 0 && maxBake <= UINT16_MAX) ? (uint16_t)maxBake : 300;
+    sanitizeSettings(g_settings);
 
     int32_t calibSeq = 0;
     nvs_get_i32(nvs, "calibSeq", &calibSeq);
     g_calibSeq = (uint32_t)calibSeq;
 
-    nvs_get_i32(nvs, "recipeCount", &g_recipeCount);
-    if (g_recipeCount > MAX_RECIPES)
-        g_recipeCount = MAX_RECIPES;
+    int32_t stored = 0;
+    nvs_get_i32(nvs, "recipeCount", &stored);
+    if (stored > MAX_RECIPES)
+        stored = MAX_RECIPES;
 
-    for (int r = 0; r < g_recipeCount; r++) {
-        char key[24];
-        snprintf(key, sizeof(key), "r%d_name", r);
-        size_t len = MAX_RECIPE_NAME_LEN;
-        nvs_get_str(nvs, key, g_recipes[r].name, &len);
-
-        g_recipes[r].tuneSeq = 0;
-
-        snprintf(key, sizeof(key), "r%d_tuneEn", r);
-        uint8_t tuneEn = 0;
-        nvs_get_u8(nvs, key, &tuneEn);
-        g_recipes[r].fineTuneEnabled = (tuneEn != 0);
-
-        snprintf(key, sizeof(key), "r%d_tuneSeq", r);
-        int32_t tuneSeq = 0;
-        nvs_get_i32(nvs, key, &tuneSeq);
-        g_recipes[r].tuneSeq = (uint32_t)tuneSeq;
-
-        int32_t val;
-        snprintf(key, sizeof(key), "r%d_pre", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].preheatTemp = val / 100.0f;
-        snprintf(key, sizeof(key), "r%d_soak", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].soakTemp = val / 100.0f;
-        snprintf(key, sizeof(key), "r%d_peak", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].peakTemp = val / 100.0f;
-        snprintf(key, sizeof(key), "r%d_ramp", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].rampTimeSec = (uint16_t)val;
-        snprintf(key, sizeof(key), "r%d_refl", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].reflowTimeSec = (uint16_t)val;
-        snprintf(key, sizeof(key), "r%d_hold", r);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            g_recipes[r].holdTimeSec = (uint16_t)val;
-
-        for (int z = 0; z < PID_ZONES; z++) {
-            snprintf(key, sizeof(key), "r%d_z%d_kp", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].heaterGains[z].kp = val / 1000.0f;
-            snprintf(key, sizeof(key), "r%d_z%d_ki", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].heaterGains[z].ki = val / 1000.0f;
-            snprintf(key, sizeof(key), "r%d_z%d_kd", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].heaterGains[z].kd = val / 1000.0f;
-            snprintf(key, sizeof(key), "r%d_z%d_ckp", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].coolingGains[z].kp = val / 1000.0f;
-            snprintf(key, sizeof(key), "r%d_z%d_cki", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].coolingGains[z].ki = val / 1000.0f;
-            snprintf(key, sizeof(key), "r%d_z%d_ckd", r, z);
-            if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-                g_recipes[r].coolingGains[z].kd = val / 1000.0f;
+    g_recipeCount = 0;
+    for (int r = 0; r < stored; r++) {
+        ReflowRecipe& recipe = g_recipes[g_recipeCount];
+        char key[16];
+        snprintf(key, sizeof(key), "rec%d", r);
+        RecipeRecord record = {};
+        size_t len = sizeof(record);
+        err = nvs_get_blob(nvs, key, &record, &len);
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            // Convert one recipe at a time, and remove the old values only once the new record is
+            // safely stored. There is not enough space for both versions of all recipes.
+            if (!loadLegacyRecipe(nvs, r, recipe)) {
+                ESP_LOGE(TAG, "Recipe %d is missing", r);
+                g_message = "Damaged recipe removed";
+                continue;
+            }
+            if (g_calibSeq > 0) {
+                AITuner::applyCalibration(recipe, g_calib);
+                recipe.tuneSeq = g_calibSeq;
+            }
+            err = saveRecipe(nvs, r, recipe);
+            if (err == ESP_OK)
+                err = nvs_commit(nvs);
+            if (err == ESP_OK) {
+                eraseLegacyRecipe(nvs, r);
+                nvs_commit(nvs);
+                ESP_LOGI(TAG, "Converted recipe %d (%s)", r, recipe.name);
+            } else {
+                ESP_LOGE(TAG, "Cannot convert recipe %d: %s", r, esp_err_to_name(err));
+                g_message = "Saving failed!";
+            }
+        } else if (err != ESP_OK || !decodeRecipe(record, len, recipe)) {
+            // Left out of the list. The next save overwrites it.
+            ESP_LOGE(TAG, "Recipe %d is damaged: %s", r, esp_err_to_name(err));
+            g_message = "Damaged recipe removed";
+            continue;
         }
-
-        // Recipes saved by earlier versions could be set up to the over-temperature limit
-        clampRecipeTemps(g_recipes[r]);
-
-        ensureRecipeGainsFromCalib(g_recipes[r]);
+        ensureRecipeGainsFromCalib(recipe);
+        g_recipeCount++;
     }
 
     nvs_close(nvs);
 }
 
+// Shows a message in the menu if anything could not be stored
 static void saveSettings() {
     nvs_handle_t nvs;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK)
-        return;
-
-    nvs_set_u8(nvs, "useF", g_settings.useFahrenheit ? 1 : 0);
-    nvs_set_i32(nvs, "tc1Off", (int32_t)(g_settings.tc1Offset * 100));
-    nvs_set_i32(nvs, "tc2Off", (int32_t)(g_settings.tc2Offset * 100));
-    nvs_set_i32(nvs, "maxBakeMin", g_settings.maxBakeMin);
-    nvs_set_i32(nvs, "recipeCount", g_recipeCount);
-    nvs_set_i32(nvs, "calibSeq", (int32_t)g_calibSeq);
-
-    for (int r = 0; r < g_recipeCount; r++) {
-        char key[24];
-        snprintf(key, sizeof(key), "r%d_name", r);
-        nvs_set_str(nvs, key, g_recipes[r].name);
-        snprintf(key, sizeof(key), "r%d_pre", r);
-        nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].preheatTemp * 100));
-        snprintf(key, sizeof(key), "r%d_soak", r);
-        nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].soakTemp * 100));
-        snprintf(key, sizeof(key), "r%d_peak", r);
-        nvs_set_i32(nvs, key, (int32_t)(g_recipes[r].peakTemp * 100));
-        snprintf(key, sizeof(key), "r%d_ramp", r);
-        nvs_set_i32(nvs, key, g_recipes[r].rampTimeSec);
-        snprintf(key, sizeof(key), "r%d_refl", r);
-        nvs_set_i32(nvs, key, g_recipes[r].reflowTimeSec);
-        snprintf(key, sizeof(key), "r%d_hold", r);
-        nvs_set_i32(nvs, key, g_recipes[r].holdTimeSec);
-
-        snprintf(key, sizeof(key), "r%d_tuneEn", r);
-        nvs_set_u8(nvs, key, g_recipes[r].fineTuneEnabled ? 1 : 0);
-        snprintf(key, sizeof(key), "r%d_tuneSeq", r);
-        nvs_set_i32(nvs, key, (int32_t)g_recipes[r].tuneSeq);
-
-        for (int z = 0; z < PID_ZONES; z++) {
-            snprintf(key, sizeof(key), "r%d_z%d_kp", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].kp * 1000));
-            snprintf(key, sizeof(key), "r%d_z%d_ki", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].ki * 1000));
-            snprintf(key, sizeof(key), "r%d_z%d_kd", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].heaterGains[z].kd * 1000));
-            snprintf(key, sizeof(key), "r%d_z%d_ckp", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].kp * 1000));
-            snprintf(key, sizeof(key), "r%d_z%d_cki", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].ki * 1000));
-            snprintf(key, sizeof(key), "r%d_z%d_ckd", r, z);
-            nvs_set_i32(nvs, key, (int32_t)lroundf(g_recipes[r].coolingGains[z].kd * 1000));
-        }
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        const auto keep = [&err](esp_err_t result) {
+            if (err == ESP_OK)
+                err = result;
+        };
+        keep(nvs_set_u8(nvs, "useF", g_settings.useFahrenheit ? 1 : 0));
+        keep(nvs_set_i32(nvs, "tc1Off", (int32_t)lroundf(g_settings.tc1Offset * 100)));
+        keep(nvs_set_i32(nvs, "tc2Off", (int32_t)lroundf(g_settings.tc2Offset * 100)));
+        keep(nvs_set_i32(nvs, "maxBakeMin", g_settings.maxBakeMin));
+        keep(nvs_set_i32(nvs, "calibSeq", (int32_t)g_calibSeq));
+        for (int r = 0; r < g_recipeCount; r++)
+            keep(saveRecipe(nvs, r, g_recipes[r]));
+        // Last, so that the count never includes a recipe that was not stored
+        if (err == ESP_OK)
+            keep(nvs_set_i32(nvs, "recipeCount", g_recipeCount));
+        keep(nvs_commit(nvs));
+        nvs_close(nvs);
     }
-
-    nvs_commit(nvs);
-    nvs_close(nvs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Saving failed: %s", esp_err_to_name(err));
+        g_message = "Saving failed!";
+    }
 }
 
 // Calibration test helpers
-static void loadCalibData(float* heatRates, float* coolRates, uint32_t& heatDeadTimeMs,
-                          uint32_t& coolDeadTimeMs) {
+static void loadCalibData(CalibData& calib) {
+    calib = CalibData();
     nvs_handle_t nvs;
     if (nvs_open(NVS_CALIB_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK)
-        return;
+        return; // not calibrated yet
+
+    // Out-of-range values count as not measured
+    const auto readValue = [nvs](const char* key, int32_t maximum) -> int32_t {
+        int32_t val = 0;
+        if (nvs_get_i32(nvs, key, &val) != ESP_OK)
+            return 0;
+        val = abs(val); // cooling rates were negative in earlier versions
+        return val <= maximum ? val : 0;
+    };
     for (int z = 0; z < PID_ZONES; z++) {
         char key[16];
-        int32_t val = 0;
         snprintf(key, sizeof(key), "z%d_rate", z);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            heatRates[z] = val / 1000.0f;
-        else
-            heatRates[z] = 0.0f;
+        calib.heatRate[z] = readValue(key, 20000) / 1000.0f;
         snprintf(key, sizeof(key), "z%d_crate", z);
-        if (nvs_get_i32(nvs, key, &val) == ESP_OK)
-            coolRates[z] = fabsf(val / 1000.0f); // negative in earlier versions
-        else
-            coolRates[z] = 0.0f;
+        calib.coolRate[z] = readValue(key, 20000) / 1000.0f;
     }
-    int32_t dt = 0;
-    if (nvs_get_i32(nvs, "heatDTms", &dt) == ESP_OK)
-        heatDeadTimeMs = (uint32_t)dt;
-    else
-        heatDeadTimeMs = 0;
-    dt = 0;
-    if (nvs_get_i32(nvs, "coolDTms", &dt) == ESP_OK)
-        coolDeadTimeMs = (uint32_t)dt;
-    else
-        coolDeadTimeMs = 0;
+    calib.heatDeadTimeMs = (uint32_t)readValue("heatDTms", 300000);
+    calib.coolDeadTimeMs = (uint32_t)readValue("coolDTms", 300000);
     nvs_close(nvs);
 }
 
-static void saveCalibData(const float* heatRates, const float* coolRates, uint32_t heatDeadTimeMs,
-                          uint32_t coolDeadTimeMs) {
+static void saveCalibData(const CalibData& calib) {
     nvs_handle_t nvs;
-    if (nvs_open(NVS_CALIB_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK)
-        return;
-    for (int z = 0; z < PID_ZONES; z++) {
-        char key[16];
-        snprintf(key, sizeof(key), "z%d_rate", z);
-        nvs_set_i32(nvs, key, (int32_t)(heatRates[z] * 1000));
-        snprintf(key, sizeof(key), "z%d_crate", z);
-        nvs_set_i32(nvs, key, (int32_t)(coolRates[z] * 1000));
+    esp_err_t err = nvs_open(NVS_CALIB_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        const auto keep = [&err](esp_err_t result) {
+            if (err == ESP_OK)
+                err = result;
+        };
+        for (int z = 0; z < PID_ZONES; z++) {
+            char key[16];
+            snprintf(key, sizeof(key), "z%d_rate", z);
+            keep(nvs_set_i32(nvs, key, (int32_t)lroundf(calib.heatRate[z] * 1000)));
+            snprintf(key, sizeof(key), "z%d_crate", z);
+            keep(nvs_set_i32(nvs, key, (int32_t)lroundf(calib.coolRate[z] * 1000)));
+        }
+        keep(nvs_set_i32(nvs, "heatDTms", (int32_t)calib.heatDeadTimeMs));
+        keep(nvs_set_i32(nvs, "coolDTms", (int32_t)calib.coolDeadTimeMs));
+        keep(nvs_commit(nvs));
+        nvs_close(nvs);
     }
-    nvs_set_i32(nvs, "heatDTms", (int32_t)heatDeadTimeMs);
-    nvs_set_i32(nvs, "coolDTms", (int32_t)coolDeadTimeMs);
-    nvs_commit(nvs);
-    nvs_close(nvs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Saving the calibration failed: %s", esp_err_to_name(err));
+        g_message = "Saving failed!";
+    }
 }
 
 static void adjustRecipeRampReflow(const ReflowRecipe& recipe, const float* heatRates,
@@ -353,6 +381,7 @@ static void applyCalibToAllRecipes(const float* heatRates) {
         g_recipes[i].rampTimeSec = (uint16_t)newRamp;
         g_recipes[i].reflowTimeSec = (uint16_t)newReflow;
         applyCalibOverrideToRecipe(g_recipes[i]);
+        sanitizeRecipe(g_recipes[i]);
         appliedCount++;
     }
     if (appliedCount > 0) {
@@ -414,9 +443,7 @@ static void calibStep(const TemperatureData& temps) {
     g_telemetry.setpoint = s_calibRecipe.peakTemp;
     g_telemetry.actualTemp = temps.avg;
 
-    if (g_tempHistoryCount < 480) {
-        g_tempHistory[g_tempHistoryCount++] = temps.avg;
-    }
+    g_tempHistory.push(temps.avg);
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
     }
@@ -444,13 +471,14 @@ static void startRun(const ReflowRecipe& recipe, SystemState state, int recipeId
     g_pid.reset();
     g_tempReader.resetFilters();
     g_telemetry = ThermalTelemetry();
-    g_tempHistoryCount = 0;
+    g_tempHistory.clear();
     g_prevStage = STAGE_IDLE;
     g_prevZone = -1;
     g_tuner.resetMetrics(g_zoneMetrics);
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
     }
+    g_stopRequested = false;
     g_profile.start(esp_timer_get_time(),
                     state == STATE_BAKING ? BAKE_MAX_WAIT_SEC : REFLOW_MAX_WAIT_SEC);
     g_systemState = state; // last, because the control task takes over from here
@@ -458,6 +486,9 @@ static void startRun(const ReflowRecipe& recipe, SystemState state, int recipeId
 
 // One control step of a reflow or bake run
 static void runStep(const TemperatureData& temps) {
+    if (g_stopRequested) {
+        g_profile.abort();
+    }
     g_profile.update(esp_timer_get_time(), temps.avg);
     if (g_profile.waitedTooLong()) {
         stopWithReason(STOP_TOO_SLOW, temps);
@@ -522,7 +553,7 @@ static void runStep(const TemperatureData& temps) {
 
     if (g_telemetry.stage == STAGE_COMPLETE) {
         g_pid.reset(); // first, because saving takes a while
-        if (s_tunedRecipe.fineTuneEnabled && s_runRecipeIdx >= 0) {
+        if (s_tunedRecipe.fineTuneEnabled && s_runRecipeIdx >= 0 && !g_profile.wasAborted()) {
             ReflowRecipe& source = g_recipes[s_runRecipeIdx];
             for (int z = 0; z < PID_ZONES; z++)
                 source.heaterGains[z] = s_tunedRecipe.heaterGains[z];
@@ -536,9 +567,7 @@ static void runStep(const TemperatureData& temps) {
         g_prevZone = -1;
     }
 
-    if (g_tempHistoryCount < 480) {
-        g_tempHistory[g_tempHistoryCount++] = temps.avg;
-    }
+    g_tempHistory.push(temps.avg);
 
     if (g_telemetryQueue) {
         xQueueOverwrite(g_telemetryQueue, &g_telemetry);
@@ -596,6 +625,7 @@ static void controlTask(void* pvParameters) {
             state == STATE_RUNNING || state == STATE_BAKING || state == STATE_CALIB_TEST;
 
         TemperatureData temps = g_tempReader.readSensors();
+        g_lastTemps = temps;
 
         SafetyInputs in = {};
         in.active = active;
@@ -638,8 +668,10 @@ static void uiTask(void* pvParameters) {
     TickType_t lastWake = xTaskGetTickCount();
     ThermalTelemetry localTelemetry = {};
     SystemState prevState = STATE_MENU;
-    int blockedPasses = 0; // remaining UI passes to show why a run cannot start
-    static const int BLOCKED_MESSAGE_PASSES = 100; // ~3 s
+    int messagePasses = 0; // remaining UI passes to show a message in the menu
+    const char* message = "";
+    int stopConfirmPasses = 0;             // time left to press S again to end a run
+    static const int MESSAGE_PASSES = 100; // ~3 s
 
     // Fields per menu:
     // Recipe edit: 0=preheat, 1=soak, 2=peak, 3=ramp, 4=soakTime, 5=reflow, 6=hold, 7=fineTune
@@ -674,6 +706,7 @@ static void uiTask(void* pvParameters) {
         if (state != prevState) {
             g_buttons.clearAllPresses();
             prevState = state;
+            stopConfirmPasses = 0;
         }
 
         if (g_telemetryQueue) {
@@ -682,14 +715,20 @@ static void uiTask(void* pvParameters) {
 
         g_display.setUseFahrenheit(g_settings.useFahrenheit);
 
+        const char* const blockedBy = g_safety.startBlockedBy(); // nullptr if a run can start
+
         switch (state) {
             case STATE_MENU:
                 s_showPlot = false;
-                if (blockedPasses > 0) {
-                    blockedPasses--;
+                if (g_message) {
+                    message = g_message;
+                    g_message = nullptr;
+                    messagePasses = MESSAGE_PASSES;
+                }
+                if (messagePasses > 0) {
+                    messagePasses--;
                     g_buttons.clearAllPresses();
-                    const char* blockedBy = g_safety.startBlockedBy();
-                    g_display.renderMessage(blockedBy ? blockedBy : "Ready to start");
+                    g_display.renderMessage(message);
                     break;
                 }
                 switch (g_menuScreen) {
@@ -745,7 +784,8 @@ static void uiTask(void* pvParameters) {
                                 case 3:
                                     s_editBake = BakeSettings();
                                     s_editBake.temperature = 100;
-                                    s_editBake.durationMin = 30;
+                                    s_editBake.durationMin =
+                                        g_settings.maxBakeMin < 30 ? g_settings.maxBakeMin : 30;
                                     s_bakeField = 0;
                                     g_menuScreen = MENU_BAKE_SETUP;
                                     break;
@@ -780,8 +820,8 @@ static void uiTask(void* pvParameters) {
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
                             if (g_recipeCount > 0 && s_recipeCursor < g_recipeCount) {
-                                if (s_listAction == 0 && !g_safety.canStart()) {
-                                    blockedPasses = BLOCKED_MESSAGE_PASSES;
+                                if (s_listAction == 0 && blockedBy) {
+                                    g_message = blockedBy;
                                 } else if (s_listAction == 0) {
                                     startRun(g_recipes[s_recipeCursor], STATE_RUNNING,
                                              s_recipeCursor);
@@ -810,19 +850,19 @@ static void uiTask(void* pvParameters) {
                                         fminf(s_editRecipe.peakTemp + 5.0f, MAX_SETPOINT_C);
                                     break;
                                 case 3:
-                                    if (s_editRecipe.rampTimeSec < 600)
+                                    if (s_editRecipe.rampTimeSec < MAX_RAMP_SEC)
                                         s_editRecipe.rampTimeSec += 5;
                                     break;
                                 case 4:
-                                    if (s_editRecipe.soakTimeSec < 300)
+                                    if (s_editRecipe.soakTimeSec < MAX_SOAK_SEC)
                                         s_editRecipe.soakTimeSec += 5;
                                     break;
                                 case 5:
-                                    if (s_editRecipe.reflowTimeSec < 300)
+                                    if (s_editRecipe.reflowTimeSec < MAX_REFLOW_SEC)
                                         s_editRecipe.reflowTimeSec += 5;
                                     break;
                                 case 6:
-                                    if (s_editRecipe.holdTimeSec < 120)
+                                    if (s_editRecipe.holdTimeSec < MAX_HOLD_SEC)
                                         s_editRecipe.holdTimeSec += 5;
                                     break;
                                 case 7:
@@ -889,8 +929,12 @@ static void uiTask(void* pvParameters) {
                             if (!found && g_recipeCount < MAX_RECIPES) {
                                 g_recipes[g_recipeCount] = s_editRecipe;
                                 g_recipeCount++;
+                                found = true;
                             }
-                            saveSettings();
+                            if (found)
+                                saveSettings();
+                            else
+                                g_message = "Recipe list full!";
                             g_menuScreen = MENU_MAIN;
                         }
                         g_display.renderRecipeEdit(s_editRecipe, s_recipeField);
@@ -932,8 +976,8 @@ static void uiTask(void* pvParameters) {
                         }
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
-                            if (!g_safety.canStart()) {
-                                blockedPasses = BLOCKED_MESSAGE_PASSES;
+                            if (blockedBy) {
+                                g_message = blockedBy;
                                 break;
                             }
                             ReflowRecipe bakeRecipe = ReflowRecipe();
@@ -954,36 +998,31 @@ static void uiTask(void* pvParameters) {
                         }
                         g_display.renderBakeSetup(s_editBake, s_bakeField);
                         break;
-                    case MENU_SETTINGS:
-                        if (g_buttons.isPressed(PIN_BTN_F1_UP)) {
-                            if (s_settingsField == 1) {
-                                g_settings.maxBakeMin =
-                                    (g_settings.maxBakeMin < 999) ? g_settings.maxBakeMin + 5 : 999;
-                            }
-                            g_buttons.clearPress(PIN_BTN_F1_UP);
+                    case MENU_SETTINGS: {
+                        const bool up = g_buttons.isPressed(PIN_BTN_F1_UP);
+                        const bool down = g_buttons.isPressed(PIN_BTN_F2_DOWN);
+                        const bool select = g_buttons.isPressed(PIN_BTN_S_SELECT);
+                        if (s_settingsField == 0) {
+                            if (up || down || select)
+                                g_settings.useFahrenheit = !g_settings.useFahrenheit;
+                        } else {
+                            int limit = g_settings.maxBakeMin + (up ? 5 : 0) - (down ? 5 : 0);
+                            if (limit > MAX_BAKE_LIMIT_MIN)
+                                limit = MAX_BAKE_LIMIT_MIN;
+                            if (limit < MIN_BAKE_LIMIT_MIN)
+                                limit = MIN_BAKE_LIMIT_MIN;
+                            g_settings.maxBakeMin = (uint16_t)limit;
                         }
-                        if (g_buttons.isPressed(PIN_BTN_F2_DOWN)) {
-                            if (s_settingsField == 1) {
-                                g_settings.maxBakeMin =
-                                    (g_settings.maxBakeMin > 5) ? g_settings.maxBakeMin - 5 : 5;
-                            }
-                            g_buttons.clearPress(PIN_BTN_F2_DOWN);
-                        }
+                        if (g_buttons.isPressed(PIN_BTN_F4_RIGHT))
+                            s_settingsField = (s_settingsField + 1) % 2;
                         if (g_buttons.isPressed(PIN_BTN_F3_LEFT)) {
                             saveSettings();
                             g_menuScreen = MENU_MAIN;
-                            g_buttons.clearPress(PIN_BTN_F3_LEFT);
                         }
-                        if (g_buttons.isPressed(PIN_BTN_F4_RIGHT) ||
-                            g_buttons.isPressed(PIN_BTN_S_SELECT)) {
-                            if (s_settingsField == 0) {
-                                g_settings.useFahrenheit = !g_settings.useFahrenheit;
-                            }
-                            g_buttons.clearPress(PIN_BTN_F4_RIGHT);
-                            g_buttons.clearPress(PIN_BTN_S_SELECT);
-                        }
+                        g_buttons.clearAllPresses();
                         g_display.renderSettings(g_settings, s_settingsField);
                         break;
+                    }
                     case MENU_CALIB_SUBMENU:
                         if (g_buttons.isPressed(PIN_BTN_F1_UP)) {
                             s_calibMenuCursor = (s_calibMenuCursor > 0) ? s_calibMenuCursor - 1 : 2;
@@ -1045,14 +1084,14 @@ static void uiTask(void* pvParameters) {
                         if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
                             g_buttons.clearPress(PIN_BTN_S_SELECT);
                             if (g_recipeCount > 0 && s_recipeCursor < g_recipeCount) {
-                                if (!g_safety.canStart()) {
-                                    blockedPasses = BLOCKED_MESSAGE_PASSES;
+                                if (blockedBy) {
+                                    g_message = blockedBy;
                                     break;
                                 }
                                 s_calibRecipe = g_recipes[s_recipeCursor];
                                 g_pid.reset();
                                 g_tempReader.resetFilters();
-                                g_tempHistoryCount = 0;
+                                g_tempHistory.clear();
                                 g_prevStage = STAGE_IDLE;
                                 g_prevZone = -1;
                                 s_calibTest.start(s_calibRecipe.peakTemp,
@@ -1075,8 +1114,7 @@ static void uiTask(void* pvParameters) {
                             g_calibSeq++;
                             applyCalibToAllRecipes(g_calib.heatRate);
                             saveSettings();
-                            saveCalibData(g_calib.heatRate, g_calib.coolRate,
-                                          g_calib.heatDeadTimeMs, g_calib.coolDeadTimeMs);
+                            saveCalibData(g_calib);
                             g_tuner.setDeadTime(g_calib.heatDeadTimeMs / 1000.0f,
                                                 g_calib.coolDeadTimeMs / 1000.0f);
                             ESP_LOGI(TAG, "Calib seq %lu saved and applied to all recipes",
@@ -1133,11 +1171,28 @@ static void uiTask(void* pvParameters) {
                     g_buttons.clearPress(PIN_BTN_F3_LEFT);
                     g_buttons.clearPress(PIN_BTN_F4_RIGHT);
                 }
-                if (s_showPlot) {
-                    g_display.renderLivePlot(g_tempHistory, g_tempHistoryCount,
-                                             localTelemetry.setpoint);
-                } else {
-                    g_display.renderRunning(localTelemetry);
+                // Ending a run needs two presses, so that a single accidental one does no harm
+                if (g_buttons.isPressed(PIN_BTN_S_SELECT)) {
+                    g_buttons.clearPress(PIN_BTN_S_SELECT);
+                    if (stopConfirmPasses > 0) {
+                        g_stopRequested = true;
+                        stopConfirmPasses = 0;
+                    } else if (!g_stopRequested) {
+                        stopConfirmPasses = MESSAGE_PASSES;
+                    }
+                }
+                if (stopConfirmPasses > 0)
+                    stopConfirmPasses--;
+                {
+                    const char* hint = g_stopRequested         ? "Stopped, cooling down"
+                                       : stopConfirmPasses > 0 ? "Press S again to stop"
+                                                               : "S:Stop";
+                    if (s_showPlot) {
+                        g_display.renderLivePlot(g_tempHistory.data(), g_tempHistory.count(),
+                                                 localTelemetry.setpoint, hint);
+                    } else {
+                        g_display.renderRunning(localTelemetry, hint);
+                    }
                 }
                 break;
 
@@ -1158,21 +1213,21 @@ static void uiTask(void* pvParameters) {
                         isCooling ? -measured.coolRate[band] : measured.heatRate[band];
                     g_display.renderCalibTestRunning(isCooling, band + 1, localTelemetry.actualTemp,
                                                      maxRate, s_calibTest.currentRate(),
-                                                     s_calibTest.elapsedSec(), g_tempHistory,
-                                                     g_tempHistoryCount);
+                                                     s_calibTest.elapsedSec(), g_tempHistory.data(),
+                                                     g_tempHistory.count());
                 }
                 break;
 
             case STATE_ESTOP:
                 if (g_safety.canAcknowledge()) {
                     g_display.renderEstop(stopReasonText(g_stopReason), "Press SELECT to",
-                                          "acknowledge.");
+                                          "acknowledge.", g_lastTemps);
                 } else if (g_stopReason == STOP_HEATER_STUCK) {
                     g_display.renderEstop(stopReasonText(g_stopReason), "Disconnect mains power!",
-                                          "Then let oven cool.");
+                                          "Then let oven cool.", g_lastTemps);
                 } else {
                     g_display.renderEstop(stopReasonText(g_stopReason), "Too hot. Wait for",
-                                          "oven to cool.");
+                                          "oven to cool.", g_lastTemps);
                 }
                 if (!g_safety.canAcknowledge()) {
                     // Not cooled down yet. Presses made now must not count once it has cooled down.
@@ -1183,6 +1238,7 @@ static void uiTask(void* pvParameters) {
                     g_menuScreen = MENU_MAIN;
                     g_stopReason = STOP_NONE;
                     g_pid.clearEmergencyStop();
+                    g_buzzer.stop();
                     g_buttons.clearPress(PIN_BTN_S_SELECT);
                 }
                 break;
@@ -1234,8 +1290,7 @@ extern "C" void app_main() {
     g_buzzer.init();
 
     // Calibration first, because loading the recipes may need it
-    loadCalibData(g_calib.heatRate, g_calib.coolRate, g_calib.heatDeadTimeMs,
-                  g_calib.coolDeadTimeMs);
+    loadCalibData(g_calib);
     loadSettings();
     g_tempReader.setCalibrationOffset(0, g_settings.tc1Offset);
     g_tempReader.setCalibrationOffset(1, g_settings.tc2Offset);

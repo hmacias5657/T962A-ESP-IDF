@@ -12,8 +12,8 @@ public:
     void init();
     void splash(const char* version, float lineFreqHz);
     void renderMainMenu(int cursor);
-    void renderRunning(const ThermalTelemetry& telemetry);
-    void renderLivePlot(const float* history, uint32_t count, float setpoint);
+    void renderRunning(const ThermalTelemetry& telemetry, const char* hint);
+    void renderLivePlot(const float* history, uint32_t count, float setpoint, const char* hint);
     void renderRecipeList(const ReflowRecipe* recipes, int count, int selected);
     void renderRecipeEdit(const ReflowRecipe& recipe, int field);
     void renderSettings(const SystemSettings& settings, int field);
@@ -28,7 +28,8 @@ public:
     void renderCalibInfo(int recipeIdx, int recipeCount, const ReflowRecipe* recipes,
                          const float* heatRates, const float* coolRates, uint32_t heatDeadTimeMs,
                          uint32_t coolDeadTimeMs, int page);
-    void renderEstop(const char* reason, const char* line1, const char* line2);
+    void renderEstop(const char* reason, const char* line1, const char* line2,
+                     const TemperatureData& temps);
     void renderMessage(const char* msg);
     void setUseFahrenheit(bool useF) {
         _useFahrenheit = useF;

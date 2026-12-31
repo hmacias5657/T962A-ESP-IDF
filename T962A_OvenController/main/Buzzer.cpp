@@ -3,8 +3,7 @@
 #include "esp_timer.h"
 #include "driver/gpio.h"
 
-Buzzer::Buzzer()
-    : _activePattern(BUZZER_NONE), _patternStart(0), _lastToggle(0), _state(false), _step(0) {}
+Buzzer::Buzzer() : _activePattern(BUZZER_NONE), _patternStart(0) {}
 
 void Buzzer::init() {
     gpio_set_direction(PIN_BUZZER, GPIO_MODE_OUTPUT);
@@ -12,62 +11,49 @@ void Buzzer::init() {
 }
 
 void Buzzer::play(BuzzerPattern pattern) {
-    _activePattern = pattern;
+    _activePattern =
+        BUZZER_NONE; // so that update() never combines the old start with the new pattern
     _patternStart = getMillis();
-    _lastToggle = _patternStart;
-    _state = false;
-    _step = 0;
+    _activePattern = pattern;
 }
 
 void Buzzer::update() {
-    if (_activePattern == BUZZER_NONE)
-        return;
-
-    uint32_t now = getMillis();
-    uint32_t elapsed = now - _patternStart;
-
-    switch (_activePattern) {
+    // Time of each beep and pause, and total length. 0 = until stop() is called.
+    uint32_t beepMs = 0;
+    uint32_t lengthMs = 0;
+    const BuzzerPattern pattern = _activePattern;
+    switch (pattern) {
         case BUZZER_BUTTON_CLICK:
-            if (elapsed < 50)
-                setOutput(true);
-            else if (elapsed < 100)
-                setOutput(false);
-            else
-                _activePattern = BUZZER_NONE;
+            beepMs = 50;
+            lengthMs = 50;
             break;
         case BUZZER_STAGE_CHANGE:
-            if (elapsed < 200)
-                setOutput(true);
-            else if (elapsed < 400)
-                setOutput(false);
-            else
-                _activePattern = BUZZER_NONE;
+            beepMs = 200;
+            lengthMs = 200;
             break;
         case BUZZER_CYCLE_COMPLETE:
-            if ((elapsed / 200) % 2 == 0)
-                setOutput(true);
-            else
-                setOutput(false);
-            if (elapsed > 2000)
-                _activePattern = BUZZER_NONE;
+            beepMs = 200;
+            lengthMs = 2000;
             break;
         case BUZZER_ERROR:
-            if ((elapsed / 300) % 2 == 0)
-                setOutput(true);
-            else
-                setOutput(false);
-            if (elapsed > 3000)
-                _activePattern = BUZZER_NONE;
+            beepMs = 300;
+            lengthMs = 3000;
             break;
         case BUZZER_ESTOP_ALARM:
-            if ((elapsed / 100) % 2 == 0)
-                setOutput(true);
-            else
-                setOutput(false);
+            beepMs = 100;
             break;
         default:
-            break;
+            return;
     }
+
+    const uint32_t elapsed = getMillis() - _patternStart;
+    if (lengthMs != 0 && elapsed >= lengthMs) {
+        setOutput(false);
+        if (_activePattern == pattern)
+            _activePattern = BUZZER_NONE;
+        return;
+    }
+    setOutput((elapsed / beepMs) % 2 == 0);
 }
 
 void Buzzer::stop() {

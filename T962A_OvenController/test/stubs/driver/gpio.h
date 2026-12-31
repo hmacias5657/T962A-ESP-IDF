@@ -82,3 +82,4 @@ static inline int gpio_get_level(gpio_num_t) { return 0; }
 static inline int gpio_install_isr_service(int) { return 0; }
 static inline int gpio_isr_handler_add(gpio_num_t, gpio_isr_handler_t, void*) { return 0; }
 static inline int gpio_isr_handler_remove(gpio_num_t) { return 0; }
+static inline int gpio_set_direction(gpio_num_t, int) { return 0; }

@@ -15,6 +15,9 @@ public:
     // Advances the clock, unless the oven is too far behind. Call once per control step.
     void update(int64_t nowUs, float temp);
     uint32_t elapsedSec() const;
+    // Ends heating and goes straight to cooldown
+    void abort();
+    bool wasAborted() const;
     bool isWaiting() const;
     bool waitedTooLong() const;
     // Stage of the running profile, including a wait for the peak temperature
@@ -38,5 +41,6 @@ private:
     int64_t _maxWaitUs;
     bool _waiting;
     bool _waitingForPeak;
+    bool _aborted;
     float interpolate(float t, float t0, float t1, float v0, float v1) const;
 };

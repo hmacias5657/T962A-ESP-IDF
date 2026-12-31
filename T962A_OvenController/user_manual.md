@@ -15,11 +15,9 @@ These problems are known in the current development version. v1.11.0 and earlier
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
-| Soak time | It is not saved. After a restart it is 0, so set it again before each run. Without it, the profile has no soak stage. |
 | Temperature control | The gains were chosen on simulated ovens and still need checking on a real one. In simulation the peak was exceeded by up to 7°C. |
 | Fine-tuning | Not yet tried on a real oven, so it is off for new recipes. |
-| Settings | Max Bake cannot be selected, and thermocouple offsets cannot be adjusted from the menus. |
-| Buzzer | It can stay on after a cycle ends or an E-STOP is acknowledged. |
+| Settings | Thermocouple offsets cannot be adjusted from the menus. |
 
 ## Hardware Overview
 
@@ -30,7 +28,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 | F2 (DOWN) | Navigate down / decrease value |
 | F3 (LEFT) | Back / cancel; switches view during a run |
 | F4 (RIGHT) | Next field; switches view during a run |
-| S (SELECT/START) | Confirm selection / start reflow |
+| S (SELECT/START) | Confirm selection / start reflow; press twice to stop a run |
 | E-STOP | Emergency stop (software only; see Known Issues) |
 
 ### Display
@@ -130,7 +128,7 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
 
 The fan also runs if the oven gets more than 5°C too hot, except during preheat. Heater and fan never run together.
 
-The only way to end a run early is the E-STOP.
+**To end a run early**, press **S (SELECT)** twice within about 3 seconds. The heater switches off, and the oven cools down as after a normal run. Fine-tuning results of a stopped run are not saved. In an emergency, use the E-STOP and disconnect mains power.
 
 ## Bake Mode
 
@@ -147,10 +145,10 @@ For drying solder paste, preheating PCBs, or general baking:
 
 | Setting | Range | Description |
 |---------|-------|-------------|
-| Units | °C / °F | Toggle with **F4 (RIGHT)** or **S (SELECT)** |
-| Max Bake | 5–999 min | Maximum allowed bake duration. Cannot be selected in this version |
+| Units | °C / °F | Change with **F1 (UP)**, **F2 (DOWN)** or **S (SELECT)** |
+| Max Bake | 5–999 min | Maximum allowed bake duration, in steps of 5 minutes. Change with **F1 (UP) / F2 (DOWN)** |
 
-Press **F3 (LEFT)** to save and return to main menu.
+Press **F4 (RIGHT)** to move to the other setting, and **F3 (LEFT)** to save and return to main menu.
 
 ## Calibration Submenu
 
@@ -188,8 +186,8 @@ The system is designed to enter the E-STOP state and disable both SSR outputs in
 
 ### E-STOP Recovery
 1. Resolve the fault condition (over-temp, sensor fault, etc.)
-2. The display shows "EMERGENCY STOP", the reason, and "Press SELECT to acknowledge"
-3. Press **S (SELECT)** to acknowledge, reset PID, and return to main menu
+2. The display shows "EMERGENCY STOP", the reason, both sensor temperatures, and "Press SELECT to acknowledge"
+3. Press **S (SELECT)** to acknowledge, silence the buzzer, and return to main menu
 4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 280°C. If the sensors fail while the oven is too hot, restore them first
 5. After "HEATER STUCK ON", disconnect mains power. You can acknowledge once the temperature has started to fall
 6. If a problem remains, starting a run shows the reason, for example "Cannot start: sensors" or "Cannot start: no mains"
@@ -230,8 +228,9 @@ PWR [████░░░░░] 45%
 FAN [██░░░░░░░] 20%
 TC1:142C TC2:140C
 [▄▄▄▄▄▄▄▄▄▄▄▄▄▄|  ]
+S:Stop
 ```
-Shows stage + elapsed time, setpoint vs actual, heater power bar with %, cooling fan bar with %, individual TC readings, and a mini temperature bar at the bottom (filled = actual, vertical line = setpoint). All temperature values respect the unit selected in **Settings** and display with a `C` or `F` suffix.
+Shows stage + elapsed time, setpoint vs actual, heater power bar with %, cooling fan bar with %, individual TC readings, a mini temperature bar (filled = actual, vertical line = setpoint), and a hint for the **S** key at the bottom. All temperature values respect the unit selected in **Settings** and display with a `C` or `F` suffix.
 
 ### Live Plot View
 ```
@@ -246,7 +245,7 @@ Plot SP:150C (or 302F in Fahrenheit mode)
 │∙                      ∙   │
 └────────────────────────────┘
 ```
-Full-screen temperature graph showing actual vs setpoint over time. Toggle with **F3 (LEFT) / F4 (RIGHT)** during a run. The setpoint line appears as a dashed row of pixels. The graph shows the most recent 116 samples and stops updating after 480 samples (about 16–19 minutes).
+Full-screen temperature graph showing actual vs setpoint over time. Toggle with **F3 (LEFT) / F4 (RIGHT)** during a run. The setpoint line appears as a dashed row of pixels. The graph always shows the most recent 116 samples.
 
 ### Calibration Info View (PID Gains page)
 ```
@@ -287,7 +286,7 @@ Reflow:45s Hold:10s
 Shows recipe temperature setpoints (in user-selected °C or °F) and timing parameters. Press **S** to cycle to PID Gains page.
 
 ### Plot Axes
-- X-axis: the most recent 116 samples, about 4–5 minutes; recording stops after 480 samples
+- X-axis: the most recent 116 samples, about 4–5 minutes
 - Y-axis: 0–280°C
 - Setpoint line: dashed row of pixels
 - Actual temperature: connected line segments
@@ -319,8 +318,11 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 | Cycle stops early | A safety check stopped it | The stop screen shows the reason; see **Safety Features** |
 | "Cannot start: no mains" | No zero-crossing pulses | Check the mains supply and the detector wiring to GPIO 4 |
 | "Controller restarted" | The firmware crashed or stopped responding | Connect the serial monitor to see the cause before using the oven again |
-| Buzzer constant | Known issue after a cycle or E-STOP | Restart the controller |
-| Recipe won't save | 10 recipes already stored, or NVS corrupted | Edit an existing recipe. If NVS is corrupted, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
+| Buzzer constant | The E-STOP alarm sounds until the stop is acknowledged | Follow **E-STOP Recovery** |
+| "Recipe list full!" | 10 recipes are already stored | Edit an existing recipe |
+| "Saving failed!" | The settings memory is full or faulty | Try again. If it keeps failing, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
+| "Settings not loaded!" | The settings memory could not be opened | Restart. If it keeps appearing, erase and flash again as above |
+| "Damaged recipe removed" | A stored recipe failed its check at startup | Enter that recipe again. The message returns at each start until something is saved |
 | Recipes or settings missing after a firmware update | Partition layout changed after v1.11.0 | Enter them again |
 | Wrong line frequency | Mains missing at startup | Check ZC input signal; the fallback is 50Hz, also if the measured value is not between 45 and 65Hz |
 

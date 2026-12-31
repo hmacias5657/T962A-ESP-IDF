@@ -11,10 +11,15 @@ All notable changes to this project will be documented in this file.
 - **Safety:** a watchdog restarts the controller if a task hangs for 5 seconds. After a crash or watchdog restart, the outputs stay off until the user acknowledges it.
 - The stop screen shows the reason for the stop.
 - The profile clock waits for the oven: it pauses while the oven is more than 20 °C behind, and until the peak is reached within 3 °C. The display shows WAIT. A reflow run stops after waiting 5 minutes in total, a bake after 20. Previously a slow oven could finish a profile without melting the solder. Bake time now counts from when the oven is hot.
+- A run can be ended normally by pressing S twice. The heater switches off and the oven cools down.
+- The stop screen shows both sensor temperatures.
+- The display reports when settings or recipes cannot be saved or loaded, and when the recipe list is full.
 
 ### Changed
 - **Recipes:** "Preheat Temp" is now used. The ramp goes to preheat temperature, and the soak stage rises from there to soak temperature. It was ignored before, so existing recipes run differently.
-- PID gains are now in percent of full power, with new defaults (4 / 0.03 / 40, cooling 5) chosen on simulated ovens. Run the calibration again if you calibrated with an earlier version, and re-create recipes that still have the old default gains.
+- PID gains are now in percent of full power, with new defaults (4 / 0.03 / 40, cooling 5) chosen on simulated ovens. Run the calibration again if you calibrated with an earlier version.
+- Recipes are stored in a new format with a version number and a checksum. Existing recipes are converted at the first start. They get a soak time of 60 seconds, which was never saved before, and new gains. Check them before use. Earlier firmware cannot read the new format.
+- Settings screen: F4 moves to the next setting, and F1/F2 change it.
 - The calibration test computes gains with the SIMC rules instead of Ziegler-Nichols, which overshot in simulation.
 - Heater and fan pulses are spread evenly in full mains cycles, instead of one block every 2 to 2.5 seconds.
 - **Wiring:** pins now suit ESP32-WROOM-32 boards, which have no GPIO 37 or 38. F2 moves to GPIO 5, F3 to GPIO 0 and LCD D7 to GPIO 12. See "Wiring" in the user manual.
@@ -26,6 +31,11 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- Soak time is saved. It was 0 after every restart.
+- Stored recipes, settings and calibration values are checked when loaded. Damaged recipes are left out.
+- The buzzer switches off at the end of each pattern and when a stop is acknowledged. The E-STOP alarm now sounds until then.
+- Max Bake can be selected in the settings, and the bake screen no longer starts above it.
+- The temperature graph keeps moving. It stopped after 480 samples, about 16 to 19 minutes.
 - Fine-tuning results are saved to the recipe, once, after a completed run. They were lost before.
 - Fine-tuning compares the temperature with the current setpoint. It previously treated every ramp as an overshoot. It is now off by default; recipes saved earlier keep their setting.
 - Calibration results are looked up by temperature. Measured temperature bands were previously used as if they were profile stages.
