@@ -5,6 +5,6 @@ dependencies:
     version: 5.2.2
 direct_dependencies:
 - idf
-manifest_hash: e44bf68eca6b7b264ddae08cd014cd3294c0473230381b6d6f88ed18ec879038
+manifest_hash: 29c54dd78ad9a7eba40e9a23d835f96cdd1468ceee747facce59261d0217821b
 target: esp32
 version: 2.0.0

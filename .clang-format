@@ -72,6 +72,4 @@ SortUsingDeclarations: true
 
 Standard: Latest
 
-cpp11BracedListStyle: true
-
-DerivePointerAlignment: false
+Cpp11BracedListStyle: true

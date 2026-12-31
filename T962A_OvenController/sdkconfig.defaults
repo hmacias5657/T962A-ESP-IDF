@@ -1,0 +1,17 @@
+# Project defaults. Local changes belong in sdkconfig, which is not committed.
+# An existing sdkconfig takes precedence over this file.
+CONFIG_IDF_TARGET="esp32"
+
+# Flash and partitions (partitions.csv needs 4 MB)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Dual-core operation at 240 MHz
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Watchdogs. Reset on task timeout is added with plan item S10.
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5

@@ -15,8 +15,8 @@ jobs:
 
       - name: Install clang-format
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-format
+          python3 -m pip install --user --break-system-packages clang-format==18.1.8
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Check C/C++ formatting
         run: |
@@ -26,16 +26,25 @@ jobs:
   build-firmware:
     name: Build Firmware (ESP-IDF)
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.3
+    container: espressif/idf:v5.2.2
     steps:
       - uses: actions/checkout@v4
 
       - name: Build firmware
         shell: bash
         run: |
+          . "$IDF_PATH/export.sh"
           cd T962A_OvenController
           idf.py set-target esp32
           idf.py build
+
+      - name: Check versioned firmware matches build output
+        shell: bash
+        run: |
+          cd T962A_OvenController/build
+          for f in OvenController_v*.bin; do
+            cmp OvenController.bin "$f"
+          done
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4

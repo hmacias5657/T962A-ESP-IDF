@@ -15,11 +15,12 @@ repos:
       - id: check-ast
         name: check python ast
         types: [python]
-  - repo: https://github.com/pocc/pre-commit-hooks
-    rev: v1.3.5
+  # Keep this version in step with .github/workflows/ci.yml
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v18.1.8
     hooks:
       - id: clang-format
         name: clang-format
-        args: ['--style=file', '-i']
+        args: ['--style=file']
         types_or: [c, c++]
         exclude: 'components/'
