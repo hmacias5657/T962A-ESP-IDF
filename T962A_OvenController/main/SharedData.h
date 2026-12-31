@@ -88,7 +88,9 @@ struct TemperatureData {
     float tc2;
     float avg;
     float delta;
-    bool fault;
+    float maxTemp; // hotter sensor, unfiltered
+    bool overTemp; // either sensor above OVERTEMP_C, unfiltered
+    bool fault;    // readings cannot be trusted
 };
 
 struct ThermalTelemetry {

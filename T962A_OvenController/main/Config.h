@@ -52,9 +52,11 @@
 #define PID_INTERVAL_MS_DEFAULT 2125
 #define ZC_MEASURE_SAMPLES 20
 #define PID_ZONES 5
+#define SAMPLES_PER_PID_INTERVAL 10 // temperature is read and checked about every 0.2 s
 
 // Safety limits
-#define OVERTEMP_C 280.0f
+#define OVERTEMP_C 280.0f         // either sensor, unfiltered
+#define OVERTEMP_RELEASE_C 270.0f // an over-temperature stop can be acknowledged below this
 #define SENSOR_FAULT_C 5.0f
 #define SPATIAL_DELTA_C 45.0f
 #define MAX_BOARD_TEMP_C 85.0f

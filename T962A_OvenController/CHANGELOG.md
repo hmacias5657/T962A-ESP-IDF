@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - **Safety:** outputs are forced off whenever no run or calibration test is active, including after a calibration test is stopped.
 - **Safety:** thermocouple 2 was never read; both readings came from thermocouple 1. Both are now read, so the sensor difference check works. An oven with TC2 missing or wired wrongly will now report a fault.
 - **Safety:** temperature readings could be stale or random. The firmware now waits for each conversion to finish and retries failed reads. If the converter does not respond, it reports a fault.
+- **Safety:** the over-temperature check used the slow, averaged temperature and only ran during a run or calibration test. Each sensor is now checked without filtering, about five times a second, in every state.
+- **Safety:** runs and calibration tests cannot start while a sensor is faulty or the oven is too hot. An over-temperature stop can only be acknowledged once both sensors read below 270 °C.
+- The temperature used for control and display lags by about 1.5 s instead of 13 s.
 - Key presses without a function during a run are discarded. An S press could previously acknowledge a later E-STOP or start another run.
 - Clean builds failed because the firmware renaming step ran before the binary existed. Incremental builds labelled the previous firmware as the new one.
 - CI: load the ESP-IDF environment, repair the invalid `.clang-format`, and pin the `clang-format` version.

@@ -508,14 +508,14 @@ void DisplayRenderer::renderCalibInfo(int recipeIdx, int recipeCount, const Refl
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::renderEstop() {
+void DisplayRenderer::renderEstop(bool tooHot) {
     u8g2_FirstPage(&_display);
     do {
         u8g2_DrawStr(&_display, 5, 8, "EMERGENCY STOP");
         u8g2_DrawHLine(&_display, 0, 20, DISPLAY_WIDTH);
         u8g2_DrawStr(&_display, 5, 28, "Over-temp / Fault");
-        u8g2_DrawStr(&_display, 5, 44, "Press SELECT to");
-        u8g2_DrawStr(&_display, 5, 52, "acknowledge.");
+        u8g2_DrawStr(&_display, 5, 44, tooHot ? "Too hot. Wait for" : "Press SELECT to");
+        u8g2_DrawStr(&_display, 5, 52, tooHot ? "oven to cool." : "acknowledge.");
     } while (u8g2_NextPage(&_display));
 }
 

@@ -34,8 +34,8 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **S4** Wait for ADC conversion and handle I2C errors
 - [ ] **S5** Correct thermocouple scaling and offset (needs D1)
 - [ ] **S6** Reassign keys F2 and F3 or specify a module (needs D2)
-- [ ] **S7** Check over-temperature per sensor with little filtering
-- [ ] **S8** Monitor temperature in every state
+- [x] **S7** Check over-temperature per sensor with little filtering
+- [x] **S8** Monitor temperature in every state
 - [ ] **S9** Detect stuck heater, detached sensor and lost zero-crossing
 - [ ] **S10** Watchdog for both tasks, with reset on timeout
 - [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
@@ -109,3 +109,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | User manual: added safety warning and known issues, corrected wrong instructions (part of Q7) | Compared with the source code |
 | 2026-12-31 | S1: latched stop, outputs off when idle, stale S press no longer acknowledges a stop | Firmware builds; 7 new stop tests pass and fail when the fix is removed; `main.cpp` changes reviewed and compiled only |
 | 2026-12-31 | S3, S4: correct ADC channel, wait for conversion, retry, fault on failure. S14: discard queued key presses | Firmware builds; 11 new tests with a simulated ADS1015 pass and fail when the fixes are removed; S14 compiled and reviewed only |
+| 2026-12-31 | S7, S8: unfiltered per-sensor check in every state, start and acknowledge blocked while unsafe, sampling about 5 times a second | Firmware builds; 7 new tests pass and fail when the rules are removed; control and UI task changes compiled and reviewed only |

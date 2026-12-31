@@ -1,6 +1,7 @@
 #include "unity.h"
 #include "driver/gpio.h"
 #include "TemperatureReader.h"
+#include "SafetyMonitor.h"
 
 // Simulated ADS1015. As on the real chip, the conversion register keeps the previous result
 // until the new conversion finishes.
@@ -12,6 +13,7 @@ struct FakeAds {
     int pollsLeft;
     int failNext;    // number of upcoming transfers that fail; -1 = all
     bool failConversionRead;
+    int spikeCounts;  // returned once, instead of the next conversion; 0 = none
     bool addFails;
 };
 static FakeAds g_ads;
@@ -55,6 +57,10 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t, const uint8_t* tx
             int mux = (g_ads.config >> 12) & 7;
             TEST_ASSERT_TRUE(mux >= 4);  // single-ended input
             g_ads.conversion = g_ads.input[mux - 4];
+            if (g_ads.spikeCounts != 0) {
+                g_ads.conversion = (int16_t)g_ads.spikeCounts;
+                g_ads.spikeCounts = 0;
+            }
         }
         value = (uint16_t)((g_ads.config & 0x7FFF) | (ready ? 0x8000 : 0));
     } else {
@@ -202,6 +208,88 @@ void test_failed_init_is_a_fault(void) {
     TEST_ASSERT_TRUE(noBus.readSensors().fault);
 }
 
+// --- Over-temperature ---
+void test_one_hot_sensor_trips_at_once(void) {
+    // Each sensor in turn. The average and the filtered value are both still below the limit.
+    for (int hot = 0; hot < 2; hot++) {
+        TemperatureReader reader;
+        reader.init(&g_bus);
+        setTemperatures(255.0f, 255.0f);
+        TEST_ASSERT_FALSE(reader.readSensors().overTemp);
+        g_ads.input[hot] = countsFor(OVERTEMP_C + 5.0f);
+        TemperatureData d = reader.readSensors();
+        TEST_ASSERT_TRUE(d.avg < OVERTEMP_C);
+        TEST_ASSERT_TRUE(d.overTemp);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, OVERTEMP_C + 5.0f, d.maxTemp);
+    }
+}
+
+void test_overtemp_uses_calibration_offset(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    reader.setCalibrationOffset(1, 10.0f);
+    setTemperatures(OVERTEMP_C - 5.0f, OVERTEMP_C - 5.0f);
+    TEST_ASSERT_TRUE(reader.readSensors().overTemp);
+}
+
+void test_single_spike_does_not_trip(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    setTemperatures(100.0f, 100.0f);
+    g_ads.spikeCounts = countsFor(350.0f);
+    TemperatureData d = reader.readSensors();
+    TEST_ASSERT_FALSE(d.overTemp);
+    TEST_ASSERT_FALSE(d.fault);
+    g_ads.spikeCounts = -20;
+    TEST_ASSERT_FALSE(reader.readSensors().fault);
+}
+
+// --- SafetyMonitor ---
+static TemperatureData sampleAt(float maxTemp, bool fault = false) {
+    TemperatureData t = {};
+    t.maxTemp = maxTemp;
+    t.overTemp = maxTemp > OVERTEMP_C;
+    t.fault = fault;
+    return t;
+}
+
+void test_overtemp_stops_in_every_state(void) {
+    SafetyMonitor running, idle;
+    TEST_ASSERT_TRUE(running.update(sampleAt(281.0f), true));
+    TEST_ASSERT_TRUE(idle.update(sampleAt(281.0f), false));
+    TEST_ASSERT_FALSE(idle.canStart());
+    TEST_ASSERT_FALSE(idle.canAcknowledge());
+}
+
+void test_sensor_fault_stops_run_but_only_blocks_start_when_idle(void) {
+    SafetyMonitor m;
+    TEST_ASSERT_TRUE(m.update(sampleAt(100.0f, true), true));
+    TEST_ASSERT_FALSE(m.update(sampleAt(100.0f, true), false));
+    TEST_ASSERT_FALSE(m.canStart());
+    TEST_ASSERT_TRUE(m.canAcknowledge());
+    m.update(sampleAt(100.0f), false);
+    TEST_ASSERT_TRUE(m.canStart());
+}
+
+void test_no_start_before_first_sample(void) {
+    SafetyMonitor m;
+    TEST_ASSERT_FALSE(m.canStart());
+    TEST_ASSERT_FALSE(m.update(sampleAt(25.0f), false));
+    TEST_ASSERT_TRUE(m.canStart());
+}
+
+void test_overtemp_stop_holds_until_cooled_with_valid_reading(void) {
+    SafetyMonitor m;
+    m.update(sampleAt(285.0f), true);
+    TEST_ASSERT_FALSE(m.update(sampleAt(275.0f), false));
+    TEST_ASSERT_FALSE(m.canAcknowledge());
+    m.update(sampleAt(0.0f, true), false);  // a lost sensor does not prove it is cool
+    TEST_ASSERT_FALSE(m.canAcknowledge());
+    m.update(sampleAt(OVERTEMP_RELEASE_C - 1.0f), false);
+    TEST_ASSERT_TRUE(m.canAcknowledge());
+    TEST_ASSERT_TRUE(m.canStart());
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_each_channel_reads_its_own_input);
@@ -215,5 +303,12 @@ int main(void) {
     RUN_TEST(test_single_transfer_error_is_retried);
     RUN_TEST(test_lost_converter_is_a_fault_and_keeps_last_reading);
     RUN_TEST(test_failed_init_is_a_fault);
+    RUN_TEST(test_one_hot_sensor_trips_at_once);
+    RUN_TEST(test_overtemp_uses_calibration_offset);
+    RUN_TEST(test_single_spike_does_not_trip);
+    RUN_TEST(test_overtemp_stops_in_every_state);
+    RUN_TEST(test_sensor_fault_stops_run_but_only_blocks_start_when_idle);
+    RUN_TEST(test_no_start_before_first_sample);
+    RUN_TEST(test_overtemp_stop_holds_until_cooled_with_valid_reading);
     return UNITY_END();
 }

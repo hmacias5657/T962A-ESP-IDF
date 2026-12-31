@@ -5,6 +5,7 @@
 
 static const char* TAG = "TempReader";
 
+// At about 0.2 s per sample this gives a time constant of roughly 1.5 s
 static const float EMA_ALPHA = 0.15f;
 static const int READ_ATTEMPTS = 3;
 
@@ -20,22 +21,20 @@ void TemperatureReader::init(i2c_master_bus_handle_t bus) {
 }
 
 TemperatureData TemperatureReader::readSensors() {
-    TemperatureData data;
-    int16_t raw1 = 0;
-    int16_t raw2 = 0;
-    if (!readWithRetry(0, raw1) || !readWithRetry(1, raw2)) {
+    TemperatureData data = {};
+    float rawC1 = 0.0f;
+    float rawC2 = 0.0f;
+    if (!readCelsius(0, rawC1) || !readCelsius(1, rawC2)) {
         // No valid measurement: report a fault with the last known temperatures.
         ESP_LOGE(TAG, "Temperature converter not responding");
         data.tc1 = _tc1Filtered + _tc1Offset;
         data.tc2 = _tc2Filtered + _tc2Offset;
         data.avg = (data.tc1 + data.tc2) * 0.5f;
         data.delta = fabsf(data.tc1 - data.tc2);
+        data.maxTemp = fmaxf(data.tc1, data.tc2);
         data.fault = true;
         return data;
     }
-
-    float rawC1 = rawToCelsius(raw1);
-    float rawC2 = rawToCelsius(raw2);
 
     if (!_filterInitialized) {
         _tc1Filtered = rawC1;
@@ -50,10 +49,28 @@ TemperatureData TemperatureReader::readSensors() {
     data.tc2 = _tc2Filtered + _tc2Offset;
     data.avg = (data.tc1 + data.tc2) * 0.5f;
     data.delta = fabsf(data.tc1 - data.tc2);
+    data.maxTemp = fmaxf(rawC1 + _tc1Offset, rawC2 + _tc2Offset);
+    data.overTemp = data.maxTemp > OVERTEMP_C;
     data.fault =
         (rawC1 < SENSOR_FAULT_C) || (rawC2 < SENSOR_FAULT_C) || (data.delta > SPATIAL_DELTA_C);
 
     return data;
+}
+
+bool TemperatureReader::readCelsius(int sensor, float& celsius) {
+    float offset = (sensor == 0) ? _tc1Offset : _tc2Offset;
+    int16_t raw = 0;
+    if (!readWithRetry((uint8_t)sensor, raw))
+        return false;
+    celsius = rawToCelsius(raw);
+
+    // Confirm a reading that would stop the oven, so that a single noise spike does not.
+    if (celsius < SENSOR_FAULT_C || celsius + offset > OVERTEMP_C) {
+        if (!readWithRetry((uint8_t)sensor, raw))
+            return false;
+        celsius = rawToCelsius(raw);
+    }
+    return true;
 }
 
 bool TemperatureReader::readWithRetry(uint8_t channel, int16_t& raw) {

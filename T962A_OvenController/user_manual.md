@@ -14,7 +14,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 |------|------------------|
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
-| Monitoring | Temperature is checked only during a run or calibration test, not in the menus or after an E-STOP. |
+| High peak temperatures | Recipes can be set up to 280°C, which is also the over-temperature limit. Peaks near it will stop the oven. Stay at 265°C or below. |
 | Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
 | Peak hold | The heater switches off when the hold period starts. |
 | Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
@@ -135,8 +135,8 @@ Press **F3 (LEFT)** at any time to return to the calibration submenu.
 ## Safety Features
 
 ### Automatic Shutdown Triggers
-During a run or calibration test, the system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. See **Known Issues** for the current limits.
-- **Over-temperature**: The average temperature exceeds 280°C
+The system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. Temperatures are checked about five times a second. Sensor faults stop a run or calibration test; in the menus they only prevent starting one. See **Known Issues** for the current limits.
+- **Over-temperature** (checked at all times, also in the menus): Either sensor exceeds 280°C
 - **Sensor fault**: Either sensor reads below 5°C (indicates TC disconnect)
 - **Spatial delta**: Temperature difference between TC1 and TC2 exceeds 45°C
 - **Hardware E-STOP**: Dedicated E-STOP button pressed
@@ -145,7 +145,8 @@ During a run or calibration test, the system is designed to enter the E-STOP sta
 1. Resolve the fault condition (over-temp, sensor fault, etc.)
 2. The display shows "EMERGENCY STOP / Over-temp or Fault / Press SELECT to acknowledge"
 3. Press **S (SELECT)** to acknowledge, reset PID, and return to main menu
-4. Acknowledging does not check whether the fault is gone. It is only checked again during the next run
+4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 270°C. If the sensors fail while the oven is too hot, restore them first
+5. If a sensor is still faulty, starting a run shows "Cannot start: sensors"
 
 ## Display Screens
 
