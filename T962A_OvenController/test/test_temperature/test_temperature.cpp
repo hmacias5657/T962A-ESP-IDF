@@ -214,7 +214,7 @@ void test_one_hot_sensor_trips_at_once(void) {
     for (int hot = 0; hot < 2; hot++) {
         TemperatureReader reader;
         reader.init(&g_bus);
-        setTemperatures(255.0f, 255.0f);
+        setTemperatures(OVERTEMP_C - 25.0f, OVERTEMP_C - 25.0f);
         TEST_ASSERT_FALSE(reader.readSensors().overTemp);
         g_ads.input[hot] = countsFor(OVERTEMP_C + 5.0f);
         TemperatureData d = reader.readSensors();
@@ -255,8 +255,8 @@ static TemperatureData sampleAt(float maxTemp, bool fault = false) {
 
 void test_overtemp_stops_in_every_state(void) {
     SafetyMonitor running, idle;
-    TEST_ASSERT_TRUE(running.update(sampleAt(281.0f), true));
-    TEST_ASSERT_TRUE(idle.update(sampleAt(281.0f), false));
+    TEST_ASSERT_TRUE(running.update(sampleAt(OVERTEMP_C + 1.0f), true));
+    TEST_ASSERT_TRUE(idle.update(sampleAt(OVERTEMP_C + 1.0f), false));
     TEST_ASSERT_FALSE(idle.canStart());
     TEST_ASSERT_FALSE(idle.canAcknowledge());
 }
@@ -280,8 +280,8 @@ void test_no_start_before_first_sample(void) {
 
 void test_overtemp_stop_holds_until_cooled_with_valid_reading(void) {
     SafetyMonitor m;
-    m.update(sampleAt(285.0f), true);
-    TEST_ASSERT_FALSE(m.update(sampleAt(275.0f), false));
+    m.update(sampleAt(OVERTEMP_C + 5.0f), true);
+    TEST_ASSERT_FALSE(m.update(sampleAt(OVERTEMP_RELEASE_C + 5.0f), false));
     TEST_ASSERT_FALSE(m.canAcknowledge());
     m.update(sampleAt(0.0f, true), false);  // a lost sensor does not prove it is cool
     TEST_ASSERT_FALSE(m.canAcknowledge());

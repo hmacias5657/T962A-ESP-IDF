@@ -40,7 +40,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [ ] **S10** Watchdog for both tasks, with reset on timeout
 - [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
 - [ ] **S12** Document external pull-ups and SSR pull-downs
-- [ ] **S13** Keep a margin between maximum setpoint and trip limit
+- [x] **S13** Keep a margin between maximum setpoint and trip limit
 - [x] **S14** Discard S presses made during a run, so they cannot start another one (compiled and reviewed only)
 
 ## Phase 2: Control and profile behaviour
@@ -91,6 +91,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
 - [ ] **H2** Low-voltage lamp: power output, E-STOP, watchdog, faults
+- [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
 - [ ] **H3** Compare thermocouples with a reference probe
 - [ ] **H4** Supervised low-temperature run with independent thermal cutoff
 - [ ] **H5** Calibration and full profile on a scrap board
@@ -110,3 +111,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S1: latched stop, outputs off when idle, stale S press no longer acknowledges a stop | Firmware builds; 7 new stop tests pass and fail when the fix is removed; `main.cpp` changes reviewed and compiled only |
 | 2026-12-31 | S3, S4: correct ADC channel, wait for conversion, retry, fault on failure. S14: discard queued key presses | Firmware builds; 11 new tests with a simulated ADS1015 pass and fail when the fixes are removed; S14 compiled and reviewed only |
 | 2026-12-31 | S7, S8: unfiltered per-sensor check in every state, start and acknowledge blocked while unsafe, sampling about 5 times a second | Firmware builds; 7 new tests pass and fail when the rules are removed; control and UI task changes compiled and reviewed only |
+| 2026-12-31 | S13: setpoints limited to 270 °C and over-temperature stop raised to 290 °C (user decision); limit applied in the editor, bake mode, stored recipes, calibration and at run start | Firmware builds; 4 new tests pass, and fail when the limit is removed; menu and calibration changes compiled and reviewed only |

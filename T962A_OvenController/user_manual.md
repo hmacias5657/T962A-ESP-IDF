@@ -14,7 +14,6 @@ These problems are known in the current development version. v1.11.0 and earlier
 |------|------------------|
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
-| High peak temperatures | Recipes can be set up to 280°C, which is also the over-temperature limit. Peaks near it will stop the oven. Stay at 265°C or below. |
 | Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
 | Peak hold | The heater switches off when the hold period starts. |
 | Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
@@ -58,14 +57,16 @@ Select **Create Recipe** to create a new recipe with default values, then edit f
 
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| Preheat Temp | 25–280°C | 150°C | Target temperature for ramp phase |
-| Soak Temp | 25–280°C | 180°C | Target temperature for soak phase |
-| Peak Temp | 25–280°C | 220°C | Maximum reflow temperature |
+| Preheat Temp | 25–270°C | 150°C | Target temperature for ramp phase |
+| Soak Temp | 25–270°C | 180°C | Target temperature for soak phase |
+| Peak Temp | 25–270°C | 220°C | Maximum reflow temperature |
 | Ramp Time | 0–600 sec | 90 sec | Time to reach soak temperature |
 | Soak Time | 0–300 sec | 60 sec | Dwell time at soak temperature |
 | Reflow Time | 0–300 sec | 45 sec | Time above liquidus (peak) |
 | Hold Time | 0–120 sec | 10 sec | Additional hold at peak |
 | Fine-Tune | ON/OFF | ON | Per-profile adaptive gain fine-tuning |
+
+The highest setpoint is 270°C, which leaves a margin below the 290°C over-temperature stop. Recipes saved earlier with higher values are reduced to 270°C when the controller starts.
 
 **Editing controls:**
 - **F4 (RIGHT)**: Move to the next field (returns to the first after the last)
@@ -95,7 +96,7 @@ The only way to end a run early is the E-STOP.
 ## Bake Mode
 
 For drying solder paste, preheating PCBs, or general baking:
-- Temperature range: 25–280°C
+- Temperature range: 25–270°C
 - Duration: 1 minute up to system max (default 300 min)
 - Constant temperature hold with PID control
 - **F1 (UP) / F2 (DOWN)**: Adjust value
@@ -136,7 +137,7 @@ Press **F3 (LEFT)** at any time to return to the calibration submenu.
 
 ### Automatic Shutdown Triggers
 The system is designed to enter the E-STOP state and disable both SSR outputs in the cases below. Temperatures are checked about five times a second. Sensor faults stop a run or calibration test; in the menus they only prevent starting one. See **Known Issues** for the current limits.
-- **Over-temperature** (checked at all times, also in the menus): Either sensor exceeds 280°C
+- **Over-temperature** (checked at all times, also in the menus): Either sensor exceeds 290°C
 - **Sensor fault**: Either sensor reads below 5°C (indicates TC disconnect)
 - **Spatial delta**: Temperature difference between TC1 and TC2 exceeds 45°C
 - **Hardware E-STOP**: Dedicated E-STOP button pressed
@@ -145,7 +146,7 @@ The system is designed to enter the E-STOP state and disable both SSR outputs in
 1. Resolve the fault condition (over-temp, sensor fault, etc.)
 2. The display shows "EMERGENCY STOP / Over-temp or Fault / Press SELECT to acknowledge"
 3. Press **S (SELECT)** to acknowledge, reset PID, and return to main menu
-4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 270°C. If the sensors fail while the oven is too hot, restore them first
+4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 280°C. If the sensors fail while the oven is too hot, restore them first
 5. If a sensor is still faulty, starting a run shows "Cannot start: sensors"
 
 ## Display Screens

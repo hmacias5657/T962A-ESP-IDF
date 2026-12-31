@@ -4,12 +4,25 @@
 static const float AMBIENT_TEMP = 25.0f;
 static const uint32_t COOLDOWN_DURATION_SEC = 60;
 
+static float clampSetpoint(float temp) {
+    if (!(temp >= MIN_SETPOINT_C)) // also true for NaN
+        return MIN_SETPOINT_C;
+    return fminf(temp, MAX_SETPOINT_C);
+}
+
+void clampRecipeTemps(ReflowRecipe& recipe) {
+    recipe.preheatTemp = clampSetpoint(recipe.preheatTemp);
+    recipe.soakTemp = clampSetpoint(recipe.soakTemp);
+    recipe.peakTemp = clampSetpoint(recipe.peakTemp);
+}
+
 ProfileEngine::ProfileEngine() : _loaded(false) {
     _recipe = ReflowRecipe();
 }
 
 void ProfileEngine::loadRecipe(const ReflowRecipe& recipe) {
     _recipe = recipe;
+    clampRecipeTemps(_recipe); // every run passes through here
     _loaded = true;
 }
 

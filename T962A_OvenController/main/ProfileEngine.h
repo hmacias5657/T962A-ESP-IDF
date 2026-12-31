@@ -3,6 +3,9 @@
 #include "SharedData.h"
 #include <stdint.h>
 
+// Limits all recipe temperatures to MIN_SETPOINT_C..MAX_SETPOINT_C
+void clampRecipeTemps(ReflowRecipe& recipe);
+
 class ProfileEngine {
 public:
     ProfileEngine();

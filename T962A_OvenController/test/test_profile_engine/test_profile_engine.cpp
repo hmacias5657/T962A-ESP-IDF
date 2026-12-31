@@ -1,5 +1,6 @@
 #include "unity.h"
 #include "ProfileEngine.h"
+#include <cmath>
 #include <cstring>
 
 static ReflowRecipe makeTestRecipe() {
@@ -174,6 +175,43 @@ void test_zero_reflow_time(void) {
     TEST_ASSERT_TRUE(pe.getSetpoint(300) >= 0.0f);
 }
 
+// --- Setpoint limits ---
+void test_setpoint_never_exceeds_limit(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.preheatTemp = MAX_SETPOINT_C + 40.0f;
+    r.soakTemp = MAX_SETPOINT_C + 30.0f;
+    r.peakTemp = MAX_SETPOINT_C + 1.0f;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    for (uint32_t t = 0; t <= pe.getTotalDuration() + 10; t++)
+        TEST_ASSERT_TRUE(pe.getSetpoint(t) <= MAX_SETPOINT_C);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, MAX_SETPOINT_C, pe.getRecipe()->preheatTemp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, MAX_SETPOINT_C, pe.getRecipe()->soakTemp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, MAX_SETPOINT_C, pe.getRecipe()->peakTemp);
+}
+
+void test_corrupt_temperatures_become_minimum(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.soakTemp = NAN;
+    r.peakTemp = -1000.0f;
+    clampRecipeTemps(r);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, MIN_SETPOINT_C, r.soakTemp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, MIN_SETPOINT_C, r.peakTemp);
+}
+
+void test_normal_temperatures_unchanged(void) {
+    ReflowRecipe r = makeTestRecipe();
+    clampRecipeTemps(r);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 150.0f, r.preheatTemp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 180.0f, r.soakTemp);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 235.0f, r.peakTemp);
+}
+
+void test_limit_keeps_margin_below_trip_point(void) {
+    TEST_ASSERT_TRUE(MAX_SETPOINT_C + 15.0f <= OVERTEMP_C);
+    TEST_ASSERT_TRUE(MAX_SETPOINT_C < OVERTEMP_RELEASE_C);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_unloaded_returns_zero);
@@ -193,5 +231,9 @@ int main(void) {
     RUN_TEST(test_total_duration);
     RUN_TEST(test_zero_ramp_time);
     RUN_TEST(test_zero_reflow_time);
+    RUN_TEST(test_setpoint_never_exceeds_limit);
+    RUN_TEST(test_corrupt_temperatures_become_minimum);
+    RUN_TEST(test_normal_temperatures_unchanged);
+    RUN_TEST(test_limit_keeps_margin_below_trip_point);
     return UNITY_END();
 }

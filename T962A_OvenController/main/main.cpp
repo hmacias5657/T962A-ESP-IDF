@@ -213,6 +213,9 @@ static void loadSettings() {
                 g_recipes[r].coolingGains[z].kd = val / 1000.0f;
         }
 
+        // Recipes saved by earlier versions could be set up to the over-temperature limit
+        clampRecipeTemps(g_recipes[r]);
+
         ensureRecipeGainsFromCalib(g_recipes[r]);
     }
 
@@ -442,7 +445,7 @@ static void calibStep(const TemperatureData& temps) {
             }
         }
 
-        float maxPeak = s_calibRecipe.peakTemp + 10.0f;
+        float maxPeak = fminf(s_calibRecipe.peakTemp + 10.0f, MAX_SETPOINT_C);
         if (temps.avg >= maxPeak || s_calibElapsedSec >= CALIB_TEST_TIMEOUT_SECS) {
             allVisited = true;
         }
@@ -861,15 +864,15 @@ static void uiTask(void* pvParameters) {
                             switch (s_recipeField) {
                                 case 0:
                                     s_editRecipe.preheatTemp =
-                                        fminf(s_editRecipe.preheatTemp + 5.0f, 280.0f);
+                                        fminf(s_editRecipe.preheatTemp + 5.0f, MAX_SETPOINT_C);
                                     break;
                                 case 1:
                                     s_editRecipe.soakTemp =
-                                        fminf(s_editRecipe.soakTemp + 5.0f, 280.0f);
+                                        fminf(s_editRecipe.soakTemp + 5.0f, MAX_SETPOINT_C);
                                     break;
                                 case 2:
                                     s_editRecipe.peakTemp =
-                                        fminf(s_editRecipe.peakTemp + 5.0f, 280.0f);
+                                        fminf(s_editRecipe.peakTemp + 5.0f, MAX_SETPOINT_C);
                                     break;
                                 case 3:
                                     if (s_editRecipe.rampTimeSec < 600)
@@ -897,15 +900,15 @@ static void uiTask(void* pvParameters) {
                             switch (s_recipeField) {
                                 case 0:
                                     s_editRecipe.preheatTemp =
-                                        fmaxf(s_editRecipe.preheatTemp - 5.0f, 25.0f);
+                                        fmaxf(s_editRecipe.preheatTemp - 5.0f, MIN_SETPOINT_C);
                                     break;
                                 case 1:
                                     s_editRecipe.soakTemp =
-                                        fmaxf(s_editRecipe.soakTemp - 5.0f, 25.0f);
+                                        fmaxf(s_editRecipe.soakTemp - 5.0f, MIN_SETPOINT_C);
                                     break;
                                 case 2:
                                     s_editRecipe.peakTemp =
-                                        fmaxf(s_editRecipe.peakTemp - 5.0f, 25.0f);
+                                        fmaxf(s_editRecipe.peakTemp - 5.0f, MIN_SETPOINT_C);
                                     break;
                                 case 3:
                                     if (s_editRecipe.rampTimeSec >= 5)
@@ -960,9 +963,10 @@ static void uiTask(void* pvParameters) {
                     case MENU_BAKE_SETUP:
                         if (g_buttons.isPressed(PIN_BTN_F1_UP)) {
                             if (s_bakeField == 0) {
-                                s_editBake.temperature = (s_editBake.temperature < 280)
-                                                             ? s_editBake.temperature + 5
-                                                             : 280;
+                                s_editBake.temperature =
+                                    (s_editBake.temperature < (int)MAX_SETPOINT_C)
+                                        ? s_editBake.temperature + 5
+                                        : (int)MAX_SETPOINT_C;
                             } else {
                                 s_editBake.durationMin =
                                     (s_editBake.durationMin < g_settings.maxBakeMin)
@@ -974,7 +978,9 @@ static void uiTask(void* pvParameters) {
                         if (g_buttons.isPressed(PIN_BTN_F2_DOWN)) {
                             if (s_bakeField == 0) {
                                 s_editBake.temperature =
-                                    (s_editBake.temperature > 25) ? s_editBake.temperature - 5 : 25;
+                                    (s_editBake.temperature > (int)MIN_SETPOINT_C)
+                                        ? s_editBake.temperature - 5
+                                        : (int)MIN_SETPOINT_C;
                             } else {
                                 s_editBake.durationMin =
                                     (s_editBake.durationMin > 1) ? s_editBake.durationMin - 1 : 1;

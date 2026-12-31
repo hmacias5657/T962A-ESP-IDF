@@ -55,8 +55,13 @@
 #define SAMPLES_PER_PID_INTERVAL 10 // temperature is read and checked about every 0.2 s
 
 // Safety limits
-#define OVERTEMP_C 280.0f         // either sensor, unfiltered
-#define OVERTEMP_RELEASE_C 270.0f // an over-temperature stop can be acknowledged below this
+#define OVERTEMP_C 290.0f         // either sensor, unfiltered
+#define OVERTEMP_RELEASE_C 280.0f // an over-temperature stop can be acknowledged below this
+
+// Setpoint range. The margin below OVERTEMP_C leaves room for overshoot and for the difference
+// between the two sensors, because control uses their average.
+#define MIN_SETPOINT_C 25.0f
+#define MAX_SETPOINT_C 270.0f
 #define SENSOR_FAULT_C 5.0f
 #define SPATIAL_DELTA_C 45.0f
 #define MAX_BOARD_TEMP_C 85.0f

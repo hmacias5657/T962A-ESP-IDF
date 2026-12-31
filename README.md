@@ -29,7 +29,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - ADS1015 12-bit external ADC with ±10°C per-sensor calibration (0.5°C steps)
 - 8-minute live temperature plot (280°C Y-axis, 128x64 GLCD)
 - Profile creation wizard (8 parameters: temps, timings, fine-tune enable toggle)
-- Bake/drying mode (25–280°C, 1–999 min)
+- Bake/drying mode (25–270°C, 1–999 min)
 - °C/°F unit toggle (all temperatures auto-convert across running display, plot, recipe editor, bake setup, calibration info)
 - Calibration info screen (3-page viewer: PID gains, calibration rates/dead times, recipe temperature setpoints)
 - Calibration test with real-time temperature-vs-time graph (phase, zone, power, current/max rate)
@@ -37,7 +37,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Cooldown: heater forced off during cooldown stage
 - NVS persistence: 10 recipes, per-zone gains, settings, calibration, sequence tracking
 - Post-build auto-versioning: `rename_firmware.py` runs automatically during `idf.py build`
-- Safety: over-temp (280°C), sensor fault (<5°C), spatial delta (>45°C), HW E-STOP
+- Safety: over-temp (290°C), sensor fault (<5°C), spatial delta (>45°C), HW E-STOP
 - Buzzer patterns for transitions, completion, errors, E-STOP
 
 ## Project Structure
