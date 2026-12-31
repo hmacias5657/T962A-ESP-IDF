@@ -689,7 +689,7 @@ static void uiTask(void* pvParameters) {
     (void)pvParameters;
     TickType_t lastWake = xTaskGetTickCount();
     ThermalTelemetry localTelemetry = {};
-    bool stopShown = false;
+    SystemState prevState = STATE_MENU;
 
     // Fields per menu:
     // Recipe edit: 0=preheat, 1=soak, 2=peak, 3=ramp, 4=soakTime, 5=reflow, 6=hold, 7=fineTune
@@ -710,13 +710,15 @@ static void uiTask(void* pvParameters) {
         if (g_pid.isEstopped()) {
             g_systemState = STATE_ESTOP;
             g_menuScreen = MENU_MAIN;
-            if (!stopShown) {
-                // An S press left over from the run must not acknowledge this stop.
-                g_buttons.clearPress(PIN_BTN_S_SELECT);
-                stopShown = true;
-            }
-        } else {
-            stopShown = false;
+        }
+
+        // Keys without a function in the previous state stay queued. Drop them, so that an S
+        // press made during a run cannot acknowledge a stop or start another run. Use one copy
+        // of the state for this whole pass, because the control task can change it at any time.
+        const SystemState state = g_systemState;
+        if (state != prevState) {
+            g_buttons.clearAllPresses();
+            prevState = state;
         }
 
         if (g_telemetryQueue) {
@@ -725,7 +727,7 @@ static void uiTask(void* pvParameters) {
 
         g_display.setUseFahrenheit(g_settings.useFahrenheit);
 
-        switch (g_systemState) {
+        switch (state) {
             case STATE_MENU:
                 s_showPlot = false;
                 switch (g_menuScreen) {
@@ -1262,7 +1264,7 @@ extern "C" void app_main() {
     }
     ESP_ERROR_CHECK(ret);
 
-    i2c_master_bus_handle_t bus_handle;
+    i2c_master_bus_handle_t bus_handle = nullptr;
     i2c_master_bus_config_t i2c_cfg = {};
     i2c_cfg.i2c_port = I2C_NUM_0;
     i2c_cfg.sda_io_num = PIN_I2C_SDA;
@@ -1270,7 +1272,11 @@ extern "C" void app_main() {
     i2c_cfg.clk_source = I2C_CLK_SRC_DEFAULT;
     i2c_cfg.glitch_ignore_cnt = 7;
     i2c_cfg.flags.enable_internal_pullup = true;
-    i2c_new_master_bus(&i2c_cfg, &bus_handle);
+    if (i2c_new_master_bus(&i2c_cfg, &bus_handle) != ESP_OK) {
+        // Every temperature reading then reports a fault, so nothing can run.
+        ESP_LOGE(TAG, "I2C bus initialisation failed");
+        bus_handle = nullptr;
+    }
 
     g_tempReader.init(bus_handle);
 

@@ -13,7 +13,9 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - **Safety:** the heater and fan switched back on after an E-STOP or fault, and could stay on after it was acknowledged. A stop now blocks both outputs until it is acknowledged, and they stay off afterwards. Tested on a computer only, not on hardware.
 - **Safety:** outputs are forced off whenever no run or calibration test is active, including after a calibration test is stopped.
-- An S press made during a run no longer acknowledges a later E-STOP.
+- **Safety:** thermocouple 2 was never read; both readings came from thermocouple 1. Both are now read, so the sensor difference check works. An oven with TC2 missing or wired wrongly will now report a fault.
+- **Safety:** temperature readings could be stale or random. The firmware now waits for each conversion to finish and retries failed reads. If the converter does not respond, it reports a fault.
+- Key presses without a function during a run are discarded. An S press could previously acknowledge a later E-STOP or start another run.
 - Clean builds failed because the firmware renaming step ran before the binary existed. Incremental builds labelled the previous firmware as the new one.
 - CI: load the ESP-IDF environment, repair the invalid `.clang-format`, and pin the `clang-format` version.
 

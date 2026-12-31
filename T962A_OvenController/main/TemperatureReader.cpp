@@ -1,8 +1,12 @@
 #include "TemperatureReader.h"
 #include "Config.h"
+#include "esp_log.h"
 #include <cmath>
 
+static const char* TAG = "TempReader";
+
 static const float EMA_ALPHA = 0.15f;
+static const int READ_ATTEMPTS = 3;
 
 TemperatureReader::TemperatureReader()
     : _tc1Offset(0.0f),
@@ -17,8 +21,18 @@ void TemperatureReader::init(i2c_master_bus_handle_t bus) {
 
 TemperatureData TemperatureReader::readSensors() {
     TemperatureData data;
-    int16_t raw1 = _ads.readChannel(0);
-    int16_t raw2 = _ads.readChannel(1);
+    int16_t raw1 = 0;
+    int16_t raw2 = 0;
+    if (!readWithRetry(0, raw1) || !readWithRetry(1, raw2)) {
+        // No valid measurement: report a fault with the last known temperatures.
+        ESP_LOGE(TAG, "Temperature converter not responding");
+        data.tc1 = _tc1Filtered + _tc1Offset;
+        data.tc2 = _tc2Filtered + _tc2Offset;
+        data.avg = (data.tc1 + data.tc2) * 0.5f;
+        data.delta = fabsf(data.tc1 - data.tc2);
+        data.fault = true;
+        return data;
+    }
 
     float rawC1 = rawToCelsius(raw1);
     float rawC2 = rawToCelsius(raw2);
@@ -40,6 +54,14 @@ TemperatureData TemperatureReader::readSensors() {
         (rawC1 < SENSOR_FAULT_C) || (rawC2 < SENSOR_FAULT_C) || (data.delta > SPATIAL_DELTA_C);
 
     return data;
+}
+
+bool TemperatureReader::readWithRetry(uint8_t channel, int16_t& raw) {
+    for (int i = 0; i < READ_ATTEMPTS; i++) {
+        if (_ads.readChannel(channel, raw))
+            return true;
+    }
+    return false;
 }
 
 void TemperatureReader::setCalibrationOffset(int sensor, float offset) {

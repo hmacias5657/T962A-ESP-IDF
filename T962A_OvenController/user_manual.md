@@ -13,7 +13,6 @@ These problems are known in the current development version. v1.11.0 and earlier
 | Area | What happens now |
 |------|------------------|
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
-| Temperature sensing | TC2 is not read; both readings come from TC1. The spatial delta check therefore does not work. |
 | Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
 | Monitoring | Temperature is checked only during a run or calibration test, not in the menus or after an E-STOP. |
 | Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
@@ -266,6 +265,7 @@ If a run stops with "Over-temp / Fault":
 |---------|-------------|----------|
 | No display | LCD wiring issue | Check D0–D7, RS, E, CS1, CS2 connections |
 | Temp reads 0°C | TC disconnected | Check thermocouple wiring |
+| Run stops at once with a fault | TC2 missing, or converter not responding | Check both thermocouples and the ADS1015 wiring and power |
 | Temp reads erratic | Noise on I2C lines | Shorter wires, add pull-ups |
 | Oven not heating | SSR wiring or ZC signal | Check SSR gate and zero-cross wiring |
 | Cycle stops early | E-STOP triggered | Check for over-temp or sensor fault |

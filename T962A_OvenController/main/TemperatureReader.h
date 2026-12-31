@@ -20,5 +20,6 @@ private:
     float _tc1Filtered;
     float _tc2Filtered;
     bool _filterInitialized;
+    bool readWithRetry(uint8_t channel, int16_t& raw);
     float rawToCelsius(int16_t raw);
 };

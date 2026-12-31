@@ -64,6 +64,12 @@ void ButtonDebouncer::clearPress(gpio_num_t pin) {
     }
 }
 
+void ButtonDebouncer::clearAllPresses() {
+    for (int i = 0; i < NUM_BUTTONS; i++) {
+        _buttons[i].pressed = false;
+    }
+}
+
 uint32_t ButtonDebouncer::getMillis() const {
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
