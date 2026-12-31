@@ -675,6 +675,9 @@ static void controlTask(void* pvParameters) {
                     }
                 }
             }
+        } else {
+            // Nothing is running. Also corrects a duty written while the UI was stopping a test.
+            g_pid.outputsOff();
         }
 
         vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(g_pid.getPidIntervalMs()));
@@ -686,6 +689,7 @@ static void uiTask(void* pvParameters) {
     (void)pvParameters;
     TickType_t lastWake = xTaskGetTickCount();
     ThermalTelemetry localTelemetry = {};
+    bool stopShown = false;
 
     // Fields per menu:
     // Recipe edit: 0=preheat, 1=soak, 2=peak, 3=ramp, 4=soakTime, 5=reflow, 6=hold, 7=fineTune
@@ -698,9 +702,21 @@ static void uiTask(void* pvParameters) {
         if (g_buttons.isPressed(PIN_ESTOP)) {
             g_pid.emergencyStop();
             g_buzzer.play(BUZZER_ESTOP_ALARM);
+            g_buttons.clearPress(PIN_ESTOP);
+        }
+
+        // The latch decides the state, whichever task triggered it. The control task may
+        // overwrite g_systemState if a run finishes at the same moment.
+        if (g_pid.isEstopped()) {
             g_systemState = STATE_ESTOP;
             g_menuScreen = MENU_MAIN;
-            g_buttons.clearPress(PIN_ESTOP);
+            if (!stopShown) {
+                // An S press left over from the run must not acknowledge this stop.
+                g_buttons.clearPress(PIN_BTN_S_SELECT);
+                stopShown = true;
+            }
+        } else {
+            stopShown = false;
         }
 
         if (g_telemetryQueue) {
@@ -1222,6 +1238,7 @@ static void uiTask(void* pvParameters) {
                     g_pid.reset();
                     g_systemState = STATE_MENU;
                     g_menuScreen = MENU_MAIN;
+                    g_pid.clearEmergencyStop();
                     g_buttons.clearPress(PIN_BTN_S_SELECT);
                 }
                 break;

@@ -71,7 +71,12 @@ typedef void (*gpio_isr_handler_t)(void* arg);
 
 // Stub functions
 static inline int gpio_config(const gpio_config_t*) { return 0; }
-static inline int gpio_set_level(gpio_num_t, uint32_t) { return 0; }
+// Last level written to each pin, so tests can check the outputs
+inline uint32_t g_stubGpioLevel[40] = {};
+static inline int gpio_set_level(gpio_num_t pin, uint32_t level) {
+    g_stubGpioLevel[pin] = level;
+    return 0;
+}
 static inline int gpio_get_level(gpio_num_t) { return 0; }
 static inline int gpio_install_isr_service(int) { return 0; }
 static inline int gpio_isr_handler_add(gpio_num_t, gpio_isr_handler_t, void*) { return 0; }

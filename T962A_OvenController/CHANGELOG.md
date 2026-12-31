@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- **Safety:** the heater and fan switched back on after an E-STOP or fault, and could stay on after it was acknowledged. A stop now blocks both outputs until it is acknowledged, and they stay off afterwards. Tested on a computer only, not on hardware.
+- **Safety:** outputs are forced off whenever no run or calibration test is active, including after a calibration test is stopped.
+- An S press made during a run no longer acknowledges a later E-STOP.
 - Clean builds failed because the firmware renaming step ran before the binary existed. Incremental builds labelled the previous firmware as the new one.
 - CI: load the ESP-IDF environment, repair the invalid `.clang-format`, and pin the `clang-format` version.
 

@@ -12,6 +12,11 @@ static const char* TAG = "BresenhamPID";
 
 static const float D_FILTER_ALPHA = 0.3f;
 
+// Guards the stop latch, the duties and the SSR pins. The zero-crossing interrupt and the
+// two tasks run on different cores, so a flag alone could still let a pin be set after a stop.
+static portMUX_TYPE s_outputLock = portMUX_INITIALIZER_UNLOCKED;
+
+volatile bool BresenhamPID::_estopped = false;
 volatile int BresenhamPID::_zcCount = 0;
 volatile int BresenhamPID::_heaterOnCycles = 0;
 volatile int BresenhamPID::_coolingOnCycles = 0;
@@ -34,8 +39,7 @@ BresenhamPID::BresenhamPID()
       _heaterOutput(0.0f),
       _coolingOutput(0.0f),
       _feedforward(0.0f),
-      _dFiltered(0.0f),
-      _estopped(false) {}
+      _dFiltered(0.0f) {}
 
 void BresenhamPID::init() {
     gpio_config_t ssr_io = {
@@ -106,8 +110,12 @@ float BresenhamPID::compute(float input, float dt) {
     if (totalHeater < 0.0f)
         totalHeater = 0.0f;
 
-    bresenhamPower(totalHeater);
-    bresenhamCooling(_coolingOutput);
+    // The stop may have been triggered on the other core since the check above.
+    if (!applyDuties(totalHeater, _coolingOutput)) {
+        _heaterOutput = 0.0f;
+        _coolingOutput = 0.0f;
+        return 0.0f;
+    }
 
     return totalHeater;
 }
@@ -121,33 +129,17 @@ void BresenhamPID::setFeedforward(float ff) {
 }
 
 void BresenhamPID::setRawHeaterPower(float power) {
-    if (power < 0.0f)
-        power = 0.0f;
-    if (power > 1.0f)
-        power = 1.0f;
-    _heaterOutput = power;
-    _heaterOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_heaterOnCycles > BRESENHAM_CYCLES)
-        _heaterOnCycles = BRESENHAM_CYCLES;
-    if (_heaterOnCycles < 0)
-        _heaterOnCycles = 0;
+    power = fmaxf(0.0f, fminf(1.0f, power));
+    bool applied = applyDuties(power, 0.0f);
+    _heaterOutput = applied ? power : 0.0f;
     _coolingOutput = 0.0f;
-    _coolingOnCycles = 0;
 }
 
 void BresenhamPID::setRawCoolingPower(float power) {
-    if (power < 0.0f)
-        power = 0.0f;
-    if (power > 1.0f)
-        power = 1.0f;
+    power = fmaxf(0.0f, fminf(1.0f, power));
+    bool applied = applyDuties(0.0f, power);
     _heaterOutput = 0.0f;
-    _heaterOnCycles = 0;
-    _coolingOutput = power;
-    _coolingOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_coolingOnCycles > BRESENHAM_CYCLES)
-        _coolingOnCycles = BRESENHAM_CYCLES;
-    if (_coolingOnCycles < 0)
-        _coolingOnCycles = 0;
+    _coolingOutput = applied ? power : 0.0f;
 }
 
 float BresenhamPID::getOutput() const {
@@ -158,24 +150,38 @@ float BresenhamPID::getCoolingOutput() const {
 }
 
 void BresenhamPID::emergencyStop() {
+    portENTER_CRITICAL(&s_outputLock);
     _estopped = true;
-    gpio_set_level(PIN_SSR_GATE, 0);
-    gpio_set_level(PIN_COOLING_FAN_SSR, 0);
+    forceOutputsOffLocked();
+    portEXIT_CRITICAL(&s_outputLock);
     ESP_LOGW(TAG, "EMERGENCY STOP ACTIVATED");
+}
+
+void BresenhamPID::clearEmergencyStop() {
+    portENTER_CRITICAL(&s_outputLock);
+    forceOutputsOffLocked();
+    _estopped = false;
+    portEXIT_CRITICAL(&s_outputLock);
 }
 
 bool BresenhamPID::isEstopped() const {
     return _estopped;
 }
 
+void BresenhamPID::outputsOff() {
+    portENTER_CRITICAL(&s_outputLock);
+    forceOutputsOffLocked();
+    portEXIT_CRITICAL(&s_outputLock);
+}
+
 void BresenhamPID::reset() {
+    outputsOff();
     _integral = 0.0f;
     _prevError = 0.0f;
     _dFiltered = 0.0f;
     _heaterOutput = 0.0f;
     _coolingOutput = 0.0f;
     _feedforward = 0.0f;
-    _estopped = false;
 }
 
 void BresenhamPID::resetIntegral() {
@@ -201,39 +207,37 @@ void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
             _measureDone = true;
         }
     }
+    portENTER_CRITICAL_ISR(&s_outputLock);
     int zc = _zcCount + 1;
     _zcCount = zc;
     if (_zcCount >= BRESENHAM_CYCLES) {
         _zcCount = 0;
         _zcFlag = true;
     }
-    if (_zcCount < _heaterOnCycles) {
-        gpio_set_level(PIN_SSR_GATE, 1);
-    } else {
-        gpio_set_level(PIN_SSR_GATE, 0);
-    }
-    if (_zcCount < _coolingOnCycles) {
-        gpio_set_level(PIN_COOLING_FAN_SSR, 1);
-    } else {
-        gpio_set_level(PIN_COOLING_FAN_SSR, 0);
-    }
+    bool heaterOn = !_estopped && _zcCount < _heaterOnCycles;
+    bool coolingOn = !_estopped && _zcCount < _coolingOnCycles;
+    gpio_set_level(PIN_SSR_GATE, heaterOn ? 1 : 0);
+    gpio_set_level(PIN_COOLING_FAN_SSR, coolingOn ? 1 : 0);
+    portEXIT_CRITICAL_ISR(&s_outputLock);
 }
 
-void BresenhamPID::bresenhamPower(float power) {
-    float bounded = fmaxf(0.0f, fminf(1.0f, power));
-    _heaterOnCycles = (int)(bounded * BRESENHAM_CYCLES);
-    if (_heaterOnCycles > BRESENHAM_CYCLES)
-        _heaterOnCycles = BRESENHAM_CYCLES;
-    if (_heaterOnCycles < 0)
-        _heaterOnCycles = 0;
+bool BresenhamPID::applyDuties(float heater, float cooling) {
+    int heaterCycles = (int)(heater * BRESENHAM_CYCLES);
+    int coolingCycles = (int)(cooling * BRESENHAM_CYCLES);
+
+    portENTER_CRITICAL(&s_outputLock);
+    bool allowed = !_estopped;
+    _heaterOnCycles = allowed ? heaterCycles : 0;
+    _coolingOnCycles = allowed ? coolingCycles : 0;
+    portEXIT_CRITICAL(&s_outputLock);
+    return allowed;
 }
 
-void BresenhamPID::bresenhamCooling(float power) {
-    _coolingOnCycles = (int)(power * BRESENHAM_CYCLES);
-    if (_coolingOnCycles > BRESENHAM_CYCLES)
-        _coolingOnCycles = BRESENHAM_CYCLES;
-    if (_coolingOnCycles < 0)
-        _coolingOnCycles = 0;
+void BresenhamPID::forceOutputsOffLocked() {
+    _heaterOnCycles = 0;
+    _coolingOnCycles = 0;
+    gpio_set_level(PIN_SSR_GATE, 0);
+    gpio_set_level(PIN_COOLING_FAN_SSR, 0);
 }
 
 void BresenhamPID::measureLineFrequency() {

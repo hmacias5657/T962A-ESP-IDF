@@ -74,6 +74,7 @@ Nothing has been tested on an ESP32 or an oven.
 | S11 | The E-STOP is only polled by the low-priority UI task. A broken wire goes unnoticed, and a button already held at power-up is ignored. | Code. `main.cpp:651`, `ButtonDebouncer.cpp:11` | Use an interrupt plus a level check, and require release before clearing. Wire as in D3 |
 | S12 | GPIO 34–39 have no internal pull-ups, and the changelog's list of external pull-ups omits GPIO 35, the E-STOP. | Code and docs | Document pull-ups for all six inputs, and pull-downs on both SSR outputs |
 | S13 | Recipes can be set to 280 °C, which is also the trip limit. | Code. `main.cpp:781`, `Config.h:57` | Keep a margin between the highest setpoint and the trip point |
+| S14 | An S press during a run stays queued. When the run ends, the recipe list is still selected, so the press starts another run with nobody at the oven. Added after approval, found while fixing S1. | Code. `main.cpp:755`, `:1068` | Discard key presses that have no function during a run |
 
 **Done when:** tests prove both outputs stay off after every stop, fault and acknowledge, and each sensor failure leads to a safe state.
 

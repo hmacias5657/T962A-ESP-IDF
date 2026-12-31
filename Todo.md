@@ -28,8 +28,8 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 1: Safety
 
-- [ ] **S1** Keep outputs off after E-STOP, fault and acknowledge
-- [ ] **S2** Make the control task sole owner of outputs and state
+- [x] **S1** Keep outputs off after E-STOP, fault and acknowledge (host-tested; hardware check in H2)
+- [~] **S2** Make the control task sole owner of outputs and state: stop now blocks all writes and idle forces outputs off; shared state remains
 - [ ] **S3** Read thermocouple 2 from the correct ADC channel
 - [ ] **S4** Wait for ADC conversion and handle I2C errors
 - [ ] **S5** Correct thermocouple scaling and offset (needs D1)
@@ -41,6 +41,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
 - [ ] **S12** Document external pull-ups and SSR pull-downs
 - [ ] **S13** Keep a margin between maximum setpoint and trip limit
+- [ ] **S14** Discard S presses made during a run, so they cannot start another one
 
 ## Phase 2: Control and profile behaviour
 
@@ -106,3 +107,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 |---|---|---|
 | 2026-12-31 | Phase 0: build, partitions, ESP-IDF version, CI and formatting | Clean and incremental builds pass with ESP-IDF 5.2.2; versioned files match the build output; 3 of 3 host test programs pass; format check passes; all CI jobs pass (run 53042735495) |
 | 2026-12-31 | User manual: added safety warning and known issues, corrected wrong instructions (part of Q7) | Compared with the source code |
+| 2026-12-31 | S1: latched stop, outputs off when idle, stale S press no longer acknowledges a stop | Firmware builds; 7 new stop tests pass and fail when the fix is removed; `main.cpp` changes reviewed and compiled only |

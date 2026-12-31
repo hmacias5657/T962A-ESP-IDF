@@ -19,8 +19,14 @@ public:
     void setRawCoolingPower(float power);
     float getOutput() const;
     float getCoolingOutput() const;
+    // Turns both outputs off and keeps them off until clearEmergencyStop().
     void emergencyStop();
+    // Call only when the user acknowledges the stop. Outputs stay off until set again.
+    void clearEmergencyStop();
     bool isEstopped() const;
+    // Turns both outputs off now, without latching.
+    void outputsOff();
+    // Clears controller state and turns outputs off. Does not release an emergency stop.
     void reset();
     void resetIntegral();
     float getIntegral() const;
@@ -42,10 +48,12 @@ private:
     float _coolingOutput;
     float _feedforward;
     float _dFiltered;
-    bool _estopped;
 
-    void bresenhamPower(float power);
-    void bresenhamCooling(float power);
+    // Returns false, with both duties at zero, while an emergency stop is active.
+    static bool applyDuties(float heater, float cooling);
+    static void forceOutputsOffLocked();
+
+    static volatile bool _estopped;
 
     static volatile int _zcCount;
     static volatile int _heaterOnCycles;

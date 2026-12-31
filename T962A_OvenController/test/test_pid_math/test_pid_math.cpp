@@ -1,7 +1,46 @@
 #include "unity.h"
+#include "driver/gpio.h"
 #include "BresenhamPID.h"
 
-void setUp(void) {}
+// The stop latch and duties are shared by all instances, so clear them before each test
+void setUp(void) {
+    BresenhamPID pid;
+    pid.reset();
+    pid.clearEmergencyStop();
+}
+
+struct OnCounts {
+    int heater;
+    int cooling;
+};
+
+// Runs one full power window and counts the half-cycles with each output on
+static OnCounts runPowerWindow(void) {
+    OnCounts n = {0, 0};
+    for (int i = 0; i < BRESENHAM_CYCLES; i++) {
+        BresenhamPID::handleZeroCrossing(nullptr);
+        n.heater += g_stubGpioLevel[PIN_SSR_GATE];
+        n.cooling += g_stubGpioLevel[PIN_COOLING_FAN_SSR];
+    }
+    return n;
+}
+
+static void assertOutputsStayOff(void) {
+    TEST_ASSERT_EQUAL_UINT32(0, g_stubGpioLevel[PIN_SSR_GATE]);
+    TEST_ASSERT_EQUAL_UINT32(0, g_stubGpioLevel[PIN_COOLING_FAN_SSR]);
+    OnCounts n = runPowerWindow();
+    TEST_ASSERT_EQUAL_INT(0, n.heater);
+    TEST_ASSERT_EQUAL_INT(0, n.cooling);
+}
+
+// Full heater duty, set through the normal control path
+static void startFullPower(BresenhamPID& pid) {
+    pid.setGains({1.0f, 0.0f, 0.0f});
+    pid.setCoolingGains({0.0f, 0.0f, 0.0f});
+    pid.setSetpoint(200.0f);
+    pid.compute(100.0f, 1.0f);
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().heater);
+}
 void tearDown(void) {}
 
 // --- Basic PID computation ---
@@ -129,6 +168,75 @@ void test_emergencyStop_returns_zero(void) {
     TEST_ASSERT_TRUE(pid.isEstopped());
 }
 
+void test_estop_keeps_heater_off_across_zero_crossings(void) {
+    BresenhamPID pid;
+    startFullPower(pid);
+    pid.emergencyStop();
+    assertOutputsStayOff();
+}
+
+void test_estop_keeps_fan_off_across_zero_crossings(void) {
+    BresenhamPID pid;
+    pid.setRawCoolingPower(1.0f);
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().cooling);
+    pid.emergencyStop();
+    assertOutputsStayOff();
+}
+
+void test_estop_acknowledge_leaves_outputs_off(void) {
+    BresenhamPID pid;
+    startFullPower(pid);
+    pid.emergencyStop();
+    pid.reset();
+    pid.clearEmergencyStop();
+    TEST_ASSERT_FALSE(pid.isEstopped());
+    assertOutputsStayOff();
+}
+
+void test_estop_blocks_all_output_writes(void) {
+    BresenhamPID pid;
+    pid.emergencyStop();
+    pid.setRawHeaterPower(1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getOutput());
+    assertOutputsStayOff();
+    pid.setRawCoolingPower(1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getCoolingOutput());
+    assertOutputsStayOff();
+    pid.setSetpoint(200.0f);
+    pid.setGains({1.0f, 0.0f, 0.0f});
+    pid.compute(100.0f, 1.0f);
+    // Writes refused during the stop must not take effect after it is acknowledged
+    pid.clearEmergencyStop();
+    assertOutputsStayOff();
+}
+
+void test_reset_does_not_release_estop(void) {
+    BresenhamPID pid;
+    pid.emergencyStop();
+    pid.reset();
+    TEST_ASSERT_TRUE(pid.isEstopped());
+    pid.setRawHeaterPower(1.0f);
+    assertOutputsStayOff();
+}
+
+void test_reset_and_outputsOff_stop_power(void) {
+    BresenhamPID pid;
+    startFullPower(pid);
+    pid.reset();
+    assertOutputsStayOff();
+    startFullPower(pid);
+    pid.outputsOff();
+    assertOutputsStayOff();
+}
+
+void test_heater_works_again_after_acknowledge(void) {
+    BresenhamPID pid;
+    pid.emergencyStop();
+    pid.clearEmergencyStop();
+    pid.setRawHeaterPower(0.5f);
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES / 2, runPowerWindow().heater);
+}
+
 // --- Reset clears state ---
 void test_reset_clears_state(void) {
     BresenhamPID pid;
@@ -238,6 +346,13 @@ int main(void) {
     RUN_TEST(test_feedforward_cap);
     RUN_TEST(test_error_negative_zeroes_heater);
     RUN_TEST(test_emergencyStop_returns_zero);
+    RUN_TEST(test_estop_keeps_heater_off_across_zero_crossings);
+    RUN_TEST(test_estop_keeps_fan_off_across_zero_crossings);
+    RUN_TEST(test_estop_acknowledge_leaves_outputs_off);
+    RUN_TEST(test_estop_blocks_all_output_writes);
+    RUN_TEST(test_reset_does_not_release_estop);
+    RUN_TEST(test_reset_and_outputsOff_stop_power);
+    RUN_TEST(test_heater_works_again_after_acknowledge);
     RUN_TEST(test_reset_clears_state);
     RUN_TEST(test_resetIntegral_only_clears_integral);
     RUN_TEST(test_output_clamped_01);

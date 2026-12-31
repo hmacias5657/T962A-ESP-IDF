@@ -6,13 +6,13 @@ The OvenController converts a T962A reflow oven into a programmable, closed-loop
 
 ## Safety Warning and Known Issues
 
-> **Do not connect the heater to mains power with this firmware version.** It has not been tested on a real oven, and the E-STOP does not reliably keep the heater off.
+> **Do not connect the heater to mains power with this firmware version.** It has not been tested on a real oven, and several safety problems remain. The E-STOP software has been corrected, but only tested on a computer.
 
-These problems are known in v1.11.0. Fixes are tracked in `Todo.md` at the root of the repository.
+These problems are known in the current development version. v1.11.0 and earlier also have a serious E-STOP fault: the heater can switch back on after a stop. Fixes are tracked in `Todo.md` at the root of the repository.
 
 | Area | What happens now |
 |------|------------------|
-| E-STOP and faults | The heater can switch back on after a stop, and can stay on after you acknowledge it. **Disconnect mains power to stop the oven.** |
+| E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature sensing | TC2 is not read; both readings come from TC1. The spatial delta check therefore does not work. |
 | Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
 | Monitoring | Temperature is checked only during a run or calibration test, not in the menus or after an E-STOP. |
@@ -34,7 +34,7 @@ These problems are known in v1.11.0. Fixes are tracked in `Todo.md` at the root 
 | F3 (LEFT) | Back / cancel; switches view during a run |
 | F4 (RIGHT) | Next field; switches view during a run |
 | S (SELECT/START) | Confirm selection / start reflow |
-| E-STOP | Emergency stop (see Known Issues: do not rely on it in this version) |
+| E-STOP | Emergency stop (software only; see Known Issues) |
 
 ### Display
 - 128x64 GLCD screen (KS0108) with multi-page menu system
