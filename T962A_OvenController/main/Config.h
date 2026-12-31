@@ -7,18 +7,18 @@
 #define FIRMWARE_VERSION_MINOR 11
 #define FIRMWARE_VERSION_PATCH 0
 
-// T962A pin mappings (ESP32 WROOM)
+// T962A pin mappings for ESP32-WROOM-32 boards, which have no GPIO 37 or 38. See "Wiring" in
+// user_manual.md for the external resistors.
 #define PIN_ZC_INTERRUPT GPIO_NUM_4
 #define PIN_SSR_GATE GPIO_NUM_16
 #define PIN_COOLING_FAN_SSR GPIO_NUM_17
 #define PIN_BUZZER GPIO_NUM_18
-#define PIN_BTN_F1_UP GPIO_NUM_36    // input-only pin
-#define PIN_BTN_F2_DOWN GPIO_NUM_37  // input-only pin
-#define PIN_BTN_F3_LEFT GPIO_NUM_38  // input-only pin
-#define PIN_BTN_F4_RIGHT GPIO_NUM_39 // input-only pin
-#define PIN_BTN_S_SELECT GPIO_NUM_34 // input-only pin
-#define PIN_ESTOP GPIO_NUM_35
-#define PIN_SYS_FAN_PWM GPIO_NUM_0 // 10k pull-up to 3.3V required
+#define PIN_BTN_F1_UP GPIO_NUM_36 // input-only, no internal pull-up
+#define PIN_BTN_F2_DOWN GPIO_NUM_5
+#define PIN_BTN_F3_LEFT GPIO_NUM_0   // also the BOOT button: low at power-up = programming mode
+#define PIN_BTN_F4_RIGHT GPIO_NUM_39 // input-only, no internal pull-up
+#define PIN_BTN_S_SELECT GPIO_NUM_34 // input-only, no internal pull-up
+#define PIN_ESTOP GPIO_NUM_35        // input-only, no internal pull-up
 #define PIN_I2C_SDA GPIO_NUM_22
 #define PIN_I2C_SCL GPIO_NUM_23
 
@@ -30,7 +30,7 @@
 #define PIN_LCD_D4 GPIO_NUM_33
 #define PIN_LCD_D5 GPIO_NUM_19
 #define PIN_LCD_D6 GPIO_NUM_21
-#define PIN_LCD_D7 GPIO_NUM_5
+#define PIN_LCD_D7 GPIO_NUM_12  // must be low at power-up, or the ESP32 may not start
 #define PIN_LCD_RS GPIO_NUM_14  // Register Select (A0)
 #define PIN_LCD_E GPIO_NUM_2    // Enable strobe
 #define PIN_LCD_CS1 GPIO_NUM_15 // Chip select – left half
@@ -39,12 +39,12 @@
 // ADS1015
 #define ADS1015_ADDR 0x48
 #define ADS1015_FSR_VOLTS 4.096f
-#define TC_AMP_SENSITIVITY 0.01f
 
-// LEDC (system fan PWM)
-#define SYS_FAN_PWM_CHAN LEDC_CHANNEL_0
-#define SYS_FAN_PWM_FREQ 25000
-#define SYS_FAN_PWM_RES LEDC_TIMER_8_BIT
+// Thermocouple amplifier (AD8495): output = TC_AMP_OFFSET_V + 5 mV per °C.
+// The offset depends on the breakout board: 1.25 V on boards with a reference (e.g. Adafruit),
+// 0 V if the REF pin is grounded.
+#define TC_AMP_SENSITIVITY 0.005f
+#define TC_AMP_OFFSET_V 1.25f
 
 // Bresenham PID
 #define BRESENHAM_CYCLES 256

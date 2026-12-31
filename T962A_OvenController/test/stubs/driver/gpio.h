@@ -13,6 +13,7 @@ typedef int gpio_num_t;
 #define GPIO_NUM_2   ((gpio_num_t)2)
 #define GPIO_NUM_4   ((gpio_num_t)4)
 #define GPIO_NUM_5   ((gpio_num_t)5)
+#define GPIO_NUM_12  ((gpio_num_t)12)
 #define GPIO_NUM_13  ((gpio_num_t)13)
 #define GPIO_NUM_14  ((gpio_num_t)14)
 #define GPIO_NUM_15  ((gpio_num_t)15)

@@ -75,9 +75,10 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t, const uint8_t* tx
 
 static int g_bus;
 
-// Converts with the firmware's own scaling, so these tests do not depend on the amplifier (S5)
+// Converts with the firmware's own scaling; test_ad8495_scaling checks that scaling
 static int16_t countsFor(float celsius) {
-    return (int16_t)(celsius * TC_AMP_SENSITIVITY * 2048.0f / ADS1015_FSR_VOLTS + 0.5f);
+    float volts = TC_AMP_OFFSET_V + celsius * TC_AMP_SENSITIVITY;
+    return (int16_t)(volts * 2048.0f / ADS1015_FSR_VOLTS + 0.5f);
 }
 
 static void setTemperatures(float tc1, float tc2) {
@@ -208,6 +209,35 @@ void test_failed_init_is_a_fault(void) {
     TEST_ASSERT_TRUE(noBus.readSensors().fault);
 }
 
+// --- Amplifier scaling ---
+// Fixed values from the AD8495 datasheet (5 mV/°C) and the ADS1015 (2 mV per count)
+void test_ad8495_scaling(void) {
+    const int offsetCounts = (int)(TC_AMP_OFFSET_V * 500.0f + 0.5f);
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    g_ads.input[0] = (int16_t)(offsetCounts + 250);  // +0.5 V
+    g_ads.input[1] = (int16_t)(offsetCounts + 325);  // +0.65 V
+    TemperatureData d = reader.readSensors();
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 100.0f, d.tc1);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 130.0f, d.tc2);
+}
+
+void test_amplifier_without_power_is_a_fault(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    g_ads.input[0] = 0;
+    g_ads.input[1] = 0;
+    TEST_ASSERT_TRUE(reader.readSensors().fault);
+}
+
+void test_amplifier_at_full_output_stops(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    setTemperatures(100.0f, 100.0f);
+    g_ads.input[1] = 1600;  // 3.2 V
+    TEST_ASSERT_TRUE(reader.readSensors().overTemp);
+}
+
 // --- Over-temperature ---
 void test_one_hot_sensor_trips_at_once(void) {
     // Each sensor in turn. The average and the filtered value are both still below the limit.
@@ -303,6 +333,9 @@ int main(void) {
     RUN_TEST(test_single_transfer_error_is_retried);
     RUN_TEST(test_lost_converter_is_a_fault_and_keeps_last_reading);
     RUN_TEST(test_failed_init_is_a_fault);
+    RUN_TEST(test_ad8495_scaling);
+    RUN_TEST(test_amplifier_without_power_is_a_fault);
+    RUN_TEST(test_amplifier_at_full_output_stops);
     RUN_TEST(test_one_hot_sensor_trips_at_once);
     RUN_TEST(test_overtemp_uses_calibration_offset);
     RUN_TEST(test_single_spike_does_not_trip);

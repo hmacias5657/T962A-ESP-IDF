@@ -9,6 +9,11 @@ static const char* TAG = "TempReader";
 static const float EMA_ALPHA = 0.15f;
 static const int READ_ATTEMPTS = 3;
 
+// The amplifier runs from 3.3 V and needs some headroom, or the over-temperature limit could
+// never be reached.
+static_assert(TC_AMP_OFFSET_V + TC_AMP_SENSITIVITY * OVERTEMP_C < 3.0f,
+              "Over-temperature limit is outside the amplifier output range");
+
 TemperatureReader::TemperatureReader()
     : _tc1Offset(0.0f),
       _tc2Offset(0.0f),
@@ -98,5 +103,5 @@ void TemperatureReader::resetFilters() {
 
 float TemperatureReader::rawToCelsius(int16_t raw) {
     float voltage = (raw * ADS1015_FSR_VOLTS) / 2048.0f;
-    return voltage / TC_AMP_SENSITIVITY;
+    return (voltage - TC_AMP_OFFSET_V) / TC_AMP_SENSITIVITY;
 }

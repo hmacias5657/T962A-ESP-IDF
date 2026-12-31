@@ -9,11 +9,11 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 
 ## Hardware
 
-- **MCU**: ESP32 WROOM (dual-core, 240MHz)
+- **MCU**: ESP32-WROOM-32 development board (dual-core, 240MHz)
 - **Display**: 128x64 GLCD KS0108 (8-bit parallel) via U8G2
-- **ADC**: ADS1015 12-bit I2C (2x K-type thermocouples using AD8495 as amplifiers with cold junction compensation)
+- **ADC**: ADS1015 12-bit I2C (2x K-type thermocouples using AD8495 amplifiers with cold junction compensation; set the board's offset in `Config.h`)
 - **Heater**: Zero-cross SSR with Bresenham PID (256 half-cycles)
-- **Cooling**: SSR + PWM system fan (25kHz MOSFET)
+- **Cooling**: SSR for the oven fan; the system fan is wired to run continuously
 - **Input**: T962A 5-key membrane (F1-UP, F2-DOWN, F3-LEFT, F4-RIGHT, S-START)
 - **Safety**: Dedicated hardware E-STOP, over-temp, sensor fault, spatial delta
 
@@ -95,7 +95,7 @@ The `rename_firmware.py` script runs **automatically** during `idf.py build`, wh
 
 ### First Run
 1. Flash firmware to ESP32
-2. Connect GLCD, ADS1015, SSR, buttons per `Config.h` pins
+2. Connect GLCD, ADS1015, SSR and buttons as described under "Wiring" in `user_manual.md`
 3. Power on — splash screen appears with version and line frequency
 4. Use **F1 (UP) / F2 (DOWN)** to navigate the menu, **S (SELECT)** to enter
 5. Create or select a reflow recipe via menu

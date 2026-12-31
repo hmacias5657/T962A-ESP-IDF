@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- **Wiring:** pins now suit ESP32-WROOM-32 boards, which have no GPIO 37 or 38. F2 moves to GPIO 5, F3 to GPIO 0 and LCD D7 to GPIO 12. See "Wiring" in the user manual.
+- **Wiring:** the system fan is no longer controlled and must be wired to run continuously. Its PWM output was never switched on.
+- **Safety:** temperatures are scaled for AD8495 amplifiers (5 mV/°C, 1.25 V offset). The previous 10 mV/°C would have shown about half the real value.
 - Project settings are now committed in `sdkconfig.defaults`: 4 MB flash, custom partition table, 240 MHz CPU, watchdog. An existing local `sdkconfig` must be regenerated with `idf.py set-target esp32` to pick them up.
 - The custom partition table is now actually used. The `nvs2` partition was reduced to 128 KB so that the table fits in 4 MB of flash. Settings saved by earlier builds may be lost, because those used the default table.
 - ESP-IDF is pinned to 5.2.x (5.2.2 in CI).

@@ -10,8 +10,9 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Decisions needed
 
-- [ ] **D1** Which thermocouple amplifier is fitted, and does it have an offset? (blocks S5)
-- [ ] **D2** Which ESP32 module or board is used? (blocks S6)
+- [x] **D1** Thermocouple amplifier: two AD8495 breakout boards with the ADS1015. Check the offset of the chosen board before buying
+- [x] **D2** Board: original ESP32-WROOM development board with external antenna. GPIO 37 and 38 are not available on it
+- [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
 - [ ] **D4** Run the cooling fan during an E-STOP? (affects S1, C4)
 - [ ] **D5** Should "Preheat Temp" affect the profile? (affects phase 2)
@@ -32,14 +33,14 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [~] **S2** Make the control task sole owner of outputs and state: stop now blocks all writes and idle forces outputs off; shared state remains
 - [x] **S3** Read thermocouple 2 from the correct ADC channel
 - [x] **S4** Wait for ADC conversion and handle I2C errors
-- [ ] **S5** Correct thermocouple scaling and offset (needs D1)
-- [ ] **S6** Reassign keys F2 and F3 or specify a module (needs D2)
+- [x] **S5** Correct thermocouple scaling and offset for the AD8495 (confirm the offset of the real board in H3)
+- [x] **S6** Reassign keys F2 and F3 (check LCD D7 at power-up in H1)
 - [x] **S7** Check over-temperature per sensor with little filtering
 - [x] **S8** Monitor temperature in every state
 - [ ] **S9** Detect stuck heater, detached sensor and lost zero-crossing
 - [ ] **S10** Watchdog for both tasks, with reset on timeout
 - [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
-- [ ] **S12** Document external pull-ups and SSR pull-downs
+- [x] **S12** Document external pull-ups and SSR pull-downs
 - [x] **S13** Keep a margin between maximum setpoint and trip limit
 - [x] **S14** Discard S presses made during a run, so they cannot start another one (compiled and reviewed only)
 
@@ -48,7 +49,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [ ] **C1** Reset all run state at the start of every run
 - [ ] **C2** Correct the inverted cooling output
 - [ ] **C3** Run cooling during cooldown
-- [ ] **C4** Implement system fan control (see D4)
+- [x] **C4** System fan: wired to run continuously, unused control code removed
 - [ ] **C5** Add a hold stage at peak
 - [ ] **C6** Use the real clock for profile time
 - [ ] **C7** Correct the mains frequency measurement
@@ -112,3 +113,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S3, S4: correct ADC channel, wait for conversion, retry, fault on failure. S14: discard queued key presses | Firmware builds; 11 new tests with a simulated ADS1015 pass and fail when the fixes are removed; S14 compiled and reviewed only |
 | 2026-12-31 | S7, S8: unfiltered per-sensor check in every state, start and acknowledge blocked while unsafe, sampling about 5 times a second | Firmware builds; 7 new tests pass and fail when the rules are removed; control and UI task changes compiled and reviewed only |
 | 2026-12-31 | S13: setpoints limited to 270 °C and over-temperature stop raised to 290 °C (user decision); limit applied in the editor, bake mode, stored recipes, calibration and at run start | Firmware builds; 4 new tests pass, and fail when the limit is removed; menu and calibration changes compiled and reviewed only |
+| 2026-12-31 | S5, S6, S12, C4: AD8495 scaling, pins for ESP32-WROOM-32, wiring table, system fan control removed | Firmware builds; 6 new tests for scaling and pins pass; not checked on hardware |

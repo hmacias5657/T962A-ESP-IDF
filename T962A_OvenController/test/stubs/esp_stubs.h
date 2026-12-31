@@ -19,6 +19,7 @@ typedef int gpio_num_t;
 #define GPIO_NUM_2   ((gpio_num_t)2)
 #define GPIO_NUM_4   ((gpio_num_t)4)
 #define GPIO_NUM_5   ((gpio_num_t)5)
+#define GPIO_NUM_12  ((gpio_num_t)12)
 #define GPIO_NUM_13  ((gpio_num_t)13)
 #define GPIO_NUM_14  ((gpio_num_t)14)
 #define GPIO_NUM_15  ((gpio_num_t)15)
@@ -44,13 +45,6 @@ typedef int gpio_num_t;
 // GPIO stub functions
 static inline int gpio_set_level(gpio_num_t, uint32_t) { return 0; }
 static inline int gpio_get_level(gpio_num_t) { return 0; }
-
-// LEDC stubs (needed by Config.h)
-typedef int ledc_channel_t;
-typedef int ledc_timer_t;
-#define LEDC_CHANNEL_0 ((ledc_channel_t)0)
-#define LEDC_TIMER_8_BIT ((ledc_timer_t)0)
-#define SYS_FAN_PWM_FREQ 25000
 
 // esp_timer stub
 static inline int64_t esp_timer_get_time() { return 0; }

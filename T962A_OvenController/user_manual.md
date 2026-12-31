@@ -13,7 +13,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 | Area | What happens now |
 |------|------------------|
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
-| Temperature scale | Readings may be wrong if the scaling in the firmware does not match your thermocouple amplifier. Check them against a separate thermometer. |
+| Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. If your board has a different offset, change `TC_AMP_OFFSET_V` in `main/Config.h`. Compare the readings with a separate thermometer. |
 | Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
 | Peak hold | The heater switches off when the hold period starts. |
 | Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
@@ -38,6 +38,32 @@ These problems are known in the current development version. v1.11.0 and earlier
 - 128x64 GLCD screen (KS0108) with multi-page menu system
 - Splash screen on boot shows firmware version + detected line frequency (50Hz or 60Hz)
 - Live plot during reflow (280°C range)
+
+## Wiring
+
+For ESP32-WROOM-32 development boards. All signals are 3.3V.
+
+| Signal | GPIO | External resistor |
+|--------|------|-------------------|
+| F1 (UP) | 36 | 10k to 3.3V |
+| F2 (DOWN) | 5 | None |
+| F3 (LEFT) | 0 | None on most boards, which already have one |
+| F4 (RIGHT) | 39 | 10k to 3.3V |
+| S (SELECT) | 34 | 10k to 3.3V |
+| E-STOP | 35 | 10k to 3.3V |
+| Zero-crossing input | 4 | None if the detector pulls the line low; internal pull-up is on |
+| Heater SSR | 16 | 10k to GND, so that it stays off while the ESP32 starts |
+| Cooling fan SSR | 17 | 10k to GND, for the same reason |
+| Buzzer | 18 | None |
+| I2C SDA / SCL (ADS1015) | 22 / 23 | Usually on the ADS1015 board |
+| LCD D0–D7 | 25, 26, 27, 32, 33, 19, 21, 12 | None; see below for D7 |
+| LCD RS / E / CS1 / CS2 | 14 / 2 / 15 / 13 | None |
+
+- **Keys and E-STOP** connect the pin to GND when pressed.
+- **F3 is on the BOOT pin.** Do not hold F3 (or the board's BOOT button) while switching on, or the ESP32 starts in programming mode and the display stays blank. Switch off and on again to recover.
+- **LCD D7 is on GPIO 12, which must be low at power-up.** Before connecting the ESP32, power the display and measure D7 against GND. It must not be pulled high. Connect the display's R/W pin to GND so that it never drives the data lines.
+- **System fan:** connect it directly to its supply so that it always runs. The controller does not switch it.
+- **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V.
 
 ## Main Menu
 
@@ -266,6 +292,7 @@ If a run stops with "Over-temp / Fault":
 | Symptom | Likely Cause | Solution |
 |---------|-------------|----------|
 | No display | LCD wiring issue | Check D0–D7, RS, E, CS1, CS2 connections |
+| Blank after power-up, or the ESP32 keeps restarting | F3 held while switching on, or LCD D7 pulled high | Release F3 and restart; check D7 as described under Wiring |
 | Temp reads 0°C | TC disconnected | Check thermocouple wiring |
 | Run stops at once with a fault | TC2 missing, or converter not responding | Check both thermocouples and the ADS1015 wiring and power |
 | Temp reads erratic | Noise on I2C lines | Shorter wires, add pull-ups |
@@ -281,9 +308,8 @@ If a run stops with "Over-temp / Fault":
 - **Control period**: ~2.13s (60Hz) / ~2.56s (50Hz) — auto-detected at startup
 - **UI refresh**: ~30ms
 - **Power resolution**: 256 steps (Bresenham over 256 half-cycles)
-- **Temperature resolution**: ~2°C (12-bit ADC with K-type TC)
+- **Temperature resolution**: 0.4°C (12-bit ADC, AD8495 at 5 mV/°C)
 - **ADC range**: ±4.096V (ADS1015)
-- **Fan PWM**: 25kHz, 8-bit resolution
 - **Line frequency**: Auto-detected 50Hz or 60Hz via ZC interrupt timing
 - **Recipe storage**: 10 recipes in NVS
 - **PID zones**: 5 stages per recipe (PREHEAT/SOAK/REFLOW/COOLDOWN/IDLE)

@@ -11,7 +11,6 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "driver/i2c_master.h"
-#include "driver/ledc.h"
 #include "driver/gpio.h"
 
 #include "Config.h"
@@ -1313,22 +1312,6 @@ extern "C" void app_main() {
     g_pid.init();
     g_buttons.init();
     g_buzzer.init();
-
-    ledc_timer_config_t timer_cfg = {};
-    timer_cfg.speed_mode = LEDC_LOW_SPEED_MODE;
-    timer_cfg.duty_resolution = LEDC_TIMER_8_BIT;
-    timer_cfg.timer_num = LEDC_TIMER_0;
-    timer_cfg.freq_hz = SYS_FAN_PWM_FREQ;
-    timer_cfg.clk_cfg = LEDC_AUTO_CLK;
-    ledc_timer_config(&timer_cfg);
-    ledc_channel_config_t chan_cfg = {};
-    chan_cfg.gpio_num = PIN_SYS_FAN_PWM;
-    chan_cfg.speed_mode = LEDC_LOW_SPEED_MODE;
-    chan_cfg.channel = LEDC_CHANNEL_0;
-    chan_cfg.timer_sel = LEDC_TIMER_0;
-    chan_cfg.duty = 0;
-    chan_cfg.hpoint = 0;
-    ledc_channel_config(&chan_cfg);
 
     loadSettings();
     g_tempReader.setCalibrationOffset(0, g_settings.tc1Offset);

@@ -98,7 +98,6 @@ struct ThermalTelemetry {
     float actualTemp;
     float heaterPower;
     float coolingPower;
-    float fanPWM;
     uint32_t elapsedSec;
     ReflowStage stage;
     TemperatureData temps;
