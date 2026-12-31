@@ -164,10 +164,10 @@ void DisplayRenderer::renderMainMenu(int cursor) {
 void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry) {
     u8g2_FirstPage(&_display);
     do {
-        const char* stageNames[] = {"IDLE",     "PREHEAT", "SOAK", "REFLOW",
-                                    "COOLDOWN", "DONE",    "FAULT"};
+        const char* stageNames[] = {"IDLE", "PREHEAT",  "SOAK", "REFLOW",
+                                    "HOLD", "COOLDOWN", "DONE", "FAULT"};
         uint8_t si = (uint8_t)telemetry.stage;
-        if (si > 6)
+        if (si > 7)
             si = 0;
 
         snprintf(_buf, sizeof(_buf), "%s  %02d:%02d", stageNames[si],

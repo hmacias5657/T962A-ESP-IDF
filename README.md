@@ -22,7 +22,7 @@ ESP32-based reflow oven controller for T962A conversions. Ported from Arduino Pl
 - Dual-core FreeRTOS: Core 0 (control ~2.13–2.56s), Core 1 (UI ~30ms)
 - Auto-detected line frequency at startup (50Hz or 60Hz) — eliminates hardcoded regional assumption
 - Bresenham PID power distribution with feedforward control — PID + feedforward from profile ramp rate, capped at 80%
-- 5 independent PID gain sets per recipe (both heater and cooling), with stage-based scheduling (PREHEAT/SOAK/REFLOW/COOLDOWN)
+- 5 independent PID gain sets per recipe (both heater and cooling), with stage-based scheduling (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN)
 - **Per-profile adaptive fine-tuning (`AITuner`)**: After each zone completes, `ZoneMetrics` (overshoot, steady error, oscillation amplitude, settling time) are evaluated and PID gains adjusted conservatively (±5%) per-zone per-recipe. Gains converge over 3–5 runs. Sequence-numbered precedence (`calibSeq` / `tuneSeq`) resolves calibration test vs per-profile tuning — the most recent action wins
 - Ziegler-Nichols base gains computed from deadtime + per-zone heating rates during calibration test
 - EMA temperature filtering (alpha=0.15) on both thermocouples with filtered derivative in PID

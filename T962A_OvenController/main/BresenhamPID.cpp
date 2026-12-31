@@ -83,7 +83,7 @@ void BresenhamPID::setSetpoint(float setpoint) {
     _setpoint = setpoint;
 }
 
-float BresenhamPID::compute(float input, float dt) {
+float BresenhamPID::compute(float input, float dt, bool allowHeating, bool allowCooling) {
     if (_estopped)
         return 0.0f;
 
@@ -99,17 +99,19 @@ float BresenhamPID::compute(float input, float dt) {
     _heaterOutput = _kp * error + _ki * _integral + _kd * _dFiltered;
     _heaterOutput = fmaxf(0.0f, fminf(1.0f, _heaterOutput));
 
-    _coolingOutput = _ckp * error + _cki * _integral + _ckd * _dFiltered;
-    _coolingOutput = fmaxf(0.0f, fminf(1.0f, _coolingOutput));
+    // Proportional only: the integral belongs to heating, and after a long heat-up it would hold
+    // the fan off.
+    const float excess = -error - COOLING_DEADBAND_C;
+    _coolingOutput = allowCooling ? fmaxf(0.0f, fminf(1.0f, _ckp * excess)) : 0.0f;
 
-    if (error < 0) {
+    if (error < 0 || !allowHeating) {
         _heaterOutput = 0.0f;
     }
 
     float totalHeater = _heaterOutput + _feedforward;
     if (totalHeater > 1.0f)
         totalHeater = 1.0f;
-    if (totalHeater < 0.0f)
+    if (totalHeater < 0.0f || !allowHeating || excess > 0.0f)
         totalHeater = 0.0f;
 
     // The stop may have been triggered on the other core since the check above.
@@ -194,6 +196,13 @@ float BresenhamPID::getIntegral() const {
     return _integral;
 }
 
+uint32_t IRAM_ATTR BresenhamPID::halfCycleFromPulses(int64_t elapsedUs, int pulses) {
+    if (pulses < 2)
+        return 0;
+    const uint32_t us = (uint32_t)(elapsedUs / (pulses - 1)); // n pulses span n-1 half-cycles
+    return (us >= ZC_HALF_CYCLE_US_MIN && us <= ZC_HALF_CYCLE_US_MAX) ? us : 0;
+}
+
 void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
     (void)arg;
     if (!_measureDone) {
@@ -205,7 +214,7 @@ void IRAM_ATTR BresenhamPID::handleZeroCrossing(void* arg) {
         _measureCount = mc;
         if (mc >= ZC_MEASURE_SAMPLES) {
             int64_t elapsed = now - _measureFirstTime;
-            _measuredHalfCycleUs = (uint32_t)(elapsed / _measureCount);
+            _measuredHalfCycleUs = halfCycleFromPulses(elapsed, mc);
             _measureDone = true;
         }
     }
@@ -258,12 +267,17 @@ void BresenhamPID::measureLineFrequency() {
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    if (_measuredHalfCycleUs == 0) {
+        ESP_LOGW(TAG, "Mains frequency is not 50 or 60 Hz, using default %" PRIu32 " us",
+                 (uint32_t)ZC_HALF_CYCLE_US_DEFAULT);
+        _measuredHalfCycleUs = ZC_HALF_CYCLE_US_DEFAULT;
+    }
     ESP_LOGI(TAG, "Line: %.1f Hz (half-cycle: %" PRIu32 " us)", getLineFrequency(),
              (uint32_t)_measuredHalfCycleUs);
 }
 
 uint32_t BresenhamPID::getHalfCycleUs() {
-    if (!_measureDone)
+    if (!_measureDone || _measuredHalfCycleUs == 0)
         return ZC_HALF_CYCLE_US_DEFAULT;
     return _measuredHalfCycleUs;
 }

@@ -20,6 +20,11 @@ void test_selectZone_reflow(void) {
     TEST_ASSERT_EQUAL_INT(2, tuner.selectZone(STAGE_REFLOW));
 }
 
+void test_selectZone_hold_shares_reflow_gains(void) {
+    AITuner tuner;
+    TEST_ASSERT_EQUAL_INT(tuner.selectZone(STAGE_REFLOW), tuner.selectZone(STAGE_HOLD));
+}
+
 void test_selectZone_cooldown(void) {
     AITuner tuner;
     TEST_ASSERT_EQUAL_INT(3, tuner.selectZone(STAGE_COOLDOWN));
@@ -250,6 +255,7 @@ int main(void) {
     RUN_TEST(test_selectZone_preheat);
     RUN_TEST(test_selectZone_soak);
     RUN_TEST(test_selectZone_reflow);
+    RUN_TEST(test_selectZone_hold_shares_reflow_gains);
     RUN_TEST(test_selectZone_cooldown);
     RUN_TEST(test_selectZone_idle);
     RUN_TEST(test_selectZone_complete);

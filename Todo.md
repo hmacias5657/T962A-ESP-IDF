@@ -46,13 +46,13 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 2: Control and profile behaviour
 
-- [ ] **C1** Reset all run state at the start of every run
-- [ ] **C2** Correct the inverted cooling output
-- [ ] **C3** Run cooling during cooldown
+- [x] **C1** Reset all run state at the start of every run
+- [x] **C2** Correct the inverted cooling output
+- [x] **C3** Run cooling during cooldown
 - [x] **C4** System fan: wired to run continuously, unused control code removed
-- [ ] **C5** Add a hold stage at peak
-- [ ] **C6** Use the real clock for profile time
-- [ ] **C7** Correct the mains frequency measurement
+- [x] **C5** Add a hold stage at peak
+- [x] **C6** Use the real clock for profile time
+- [x] **C7** Correct the mains frequency measurement
 - [ ] **C8** Rescale PID gains and integral limit
 - [ ] **C9** Save adaptive tuning results to the source recipe
 - [ ] **C10** Judge overshoot against the current setpoint
@@ -115,3 +115,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | S13: setpoints limited to 270 °C and over-temperature stop raised to 290 °C (user decision); limit applied in the editor, bake mode, stored recipes, calibration and at run start | Firmware builds; 4 new tests pass, and fail when the limit is removed; menu and calibration changes compiled and reviewed only |
 | 2026-12-31 | S5, S6, S12, C4: AD8495 scaling, pins for ESP32-WROOM-32, wiring table, system fan control removed | Firmware builds; 6 new tests for scaling and pins pass; not checked on hardware |
 | 2026-12-31 | S9, S10: stuck heater, missing temperature rise, lost mains signal, watchdog, restart lock, stop reason on the display; display initialised before the tasks start | Firmware builds; 12 new tests pass and fail when the checks are removed; watchdog, restart and display changes compiled and reviewed only |
+| 2026-12-31 | C1, C2, C3, C5, C6, C7: run start, cooling direction, cooldown fan, hold stage, real-time clock, mains frequency; cooldown extended until below 100 °C | Firmware builds; 12 new tests pass and fail when the fixes are removed; changes in `main.cpp` compiled and reviewed only |

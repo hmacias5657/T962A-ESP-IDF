@@ -16,7 +16,7 @@ void clampRecipeTemps(ReflowRecipe& recipe) {
     recipe.peakTemp = clampSetpoint(recipe.peakTemp);
 }
 
-ProfileEngine::ProfileEngine() : _loaded(false) {
+ProfileEngine::ProfileEngine() : _loaded(false), _startUs(0) {
     _recipe = ReflowRecipe();
 }
 
@@ -24,6 +24,14 @@ void ProfileEngine::loadRecipe(const ReflowRecipe& recipe) {
     _recipe = recipe;
     clampRecipeTemps(_recipe); // every run passes through here
     _loaded = true;
+}
+
+void ProfileEngine::start(int64_t nowUs) {
+    _startUs = nowUs;
+}
+
+uint32_t ProfileEngine::elapsedSec(int64_t nowUs) const {
+    return (uint32_t)((nowUs - _startUs) / 1000000);
 }
 
 float ProfileEngine::getSetpoint(uint32_t elapsedSec) const {
@@ -95,9 +103,20 @@ ReflowStage ProfileEngine::getStage(uint32_t elapsedSec) const {
     if (t < _recipe.reflowTimeSec)
         return STAGE_REFLOW;
     t -= _recipe.reflowTimeSec;
-    if (t < _recipe.holdTimeSec + COOLDOWN_DURATION_SEC)
+    if (t < _recipe.holdTimeSec)
+        return STAGE_HOLD;
+    t -= _recipe.holdTimeSec;
+    if (t < COOLDOWN_DURATION_SEC)
         return STAGE_COOLDOWN;
     return STAGE_COMPLETE;
+}
+
+ReflowStage ProfileEngine::getStage(uint32_t elapsedSec, float temp) const {
+    ReflowStage stage = getStage(elapsedSec);
+    if (stage == STAGE_COMPLETE && temp > COOLDOWN_END_C &&
+        elapsedSec < getTotalDuration() + COOLDOWN_EXTRA_MAX_SEC)
+        return STAGE_COOLDOWN;
+    return stage;
 }
 
 uint32_t ProfileEngine::getTotalDuration() const {
@@ -113,7 +132,7 @@ const ReflowRecipe* ProfileEngine::getRecipe() const {
 
 float ProfileEngine::interpolate(float t, float t0, float t1, float v0, float v1) const {
     if (t1 <= t0)
-        return v0;
+        return v1; // no ramp, as in bake mode: go straight to the target
     float ratio = (t - t0) / (t1 - t0);
     ratio = fmaxf(0.0f, fminf(1.0f, ratio));
     return v0 + ratio * (v1 - v0);

@@ -113,8 +113,10 @@ void test_stage_transitions(void) {
     TEST_ASSERT_EQUAL_INT(STAGE_SOAK, pe.getStage(149));
     TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.getStage(150));
     TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.getStage(179));
-    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(180));
-    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(239));
+    TEST_ASSERT_EQUAL_INT(STAGE_HOLD, pe.getStage(180));
+    TEST_ASSERT_EQUAL_INT(STAGE_HOLD, pe.getStage(194));
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(195));
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(254));
     TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE, pe.getStage(255));
 }
 
@@ -173,6 +175,54 @@ void test_zero_reflow_time(void) {
     // Should not crash, transition through stages
     TEST_ASSERT_TRUE(pe.getSetpoint(0) >= 0.0f);
     TEST_ASSERT_TRUE(pe.getSetpoint(300) >= 0.0f);
+}
+
+// --- Cooldown continues while hot ---
+void test_cooldown_continues_until_cool_or_time_limit(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    uint32_t end = pe.getTotalDuration();
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(end, COOLDOWN_END_C + 1.0f));
+    TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE, pe.getStage(end, COOLDOWN_END_C - 1.0f));
+    TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE,
+                          pe.getStage(end + COOLDOWN_EXTRA_MAX_SEC, COOLDOWN_END_C + 1.0f));
+    // A cool oven does not end the profile early
+    TEST_ASSERT_EQUAL_INT(STAGE_HOLD, pe.getStage(185, 50.0f));
+    TEST_ASSERT_EQUAL_INT(STAGE_COOLDOWN, pe.getStage(200, 50.0f));
+}
+
+// --- Run clock ---
+void test_every_run_starts_at_zero(void) {
+    ProfileEngine pe;
+    pe.loadRecipe(makeTestRecipe());
+    const int64_t first = 5000000, second = 400000000;
+    pe.start(first);
+    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec(first));
+    TEST_ASSERT_EQUAL_UINT32(255, pe.elapsedSec(first + 255000000));
+    pe.loadRecipe(makeTestRecipe());
+    pe.start(second);
+    TEST_ASSERT_EQUAL_UINT32(0, pe.elapsedSec(second));
+    TEST_ASSERT_EQUAL_INT(STAGE_PREHEAT, pe.getStage(pe.elapsedSec(second)));
+}
+
+void test_run_clock_does_not_drift(void) {
+    ProfileEngine pe;
+    pe.start(0);
+    int64_t now = 0;
+    for (int i = 0; i < 1000; i++)
+        now += 2560000;  // control interval at 50 Hz
+    TEST_ASSERT_EQUAL_UINT32(2560, pe.elapsedSec(now));
+}
+
+void test_bake_starts_at_its_target(void) {
+    ReflowRecipe r = makeTestRecipe();
+    r.rampTimeSec = 0;
+    r.soakTimeSec = 0;
+    r.soakTemp = r.peakTemp = 110.0f;
+    ProfileEngine pe;
+    pe.loadRecipe(r);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 110.0f, pe.getSetpoint(0));
+    TEST_ASSERT_EQUAL_INT(STAGE_REFLOW, pe.getStage(0));
 }
 
 // --- Setpoint limits ---
@@ -235,5 +285,9 @@ int main(void) {
     RUN_TEST(test_corrupt_temperatures_become_minimum);
     RUN_TEST(test_normal_temperatures_unchanged);
     RUN_TEST(test_limit_keeps_margin_below_trip_point);
+    RUN_TEST(test_cooldown_continues_until_cool_or_time_limit);
+    RUN_TEST(test_every_run_starts_at_zero);
+    RUN_TEST(test_run_clock_does_not_drift);
+    RUN_TEST(test_bake_starts_at_its_target);
     return UNITY_END();
 }

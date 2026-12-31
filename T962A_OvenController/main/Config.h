@@ -51,6 +51,9 @@
 #define ZC_HALF_CYCLE_US_DEFAULT 10000
 #define PID_INTERVAL_MS_DEFAULT 2125
 #define ZC_MEASURE_SAMPLES 20
+// Accepted half-cycle range: 45 to 65 Hz
+#define ZC_HALF_CYCLE_US_MIN 7692
+#define ZC_HALF_CYCLE_US_MAX 11111
 #define PID_ZONES 5
 #define SAMPLES_PER_PID_INTERVAL 10 // temperature is read and checked about every 0.2 s
 
@@ -89,6 +92,12 @@
 #define DISPLAY_HEIGHT 64
 #define PLOT_Y_MAX 280
 #define PLOT_DURATION_SECS 480
+
+// Active cooling starts this far above the setpoint. The gap keeps heater and fan from alternating.
+#define COOLING_DEADBAND_C 5.0f
+// After the profile ends, cooldown continues until the oven is below this temperature
+#define COOLDOWN_END_C 100.0f
+#define COOLDOWN_EXTRA_MAX_SEC 300
 
 // NVS
 #define NVS_NAMESPACE "reflow"

@@ -11,6 +11,7 @@ int AITuner::selectZone(ReflowStage stage) const {
         case STAGE_SOAK:
             return 1;
         case STAGE_REFLOW:
+        case STAGE_HOLD:
             return 2;
         case STAGE_COOLDOWN:
             return 3;

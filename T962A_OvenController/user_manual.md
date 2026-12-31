@@ -15,10 +15,8 @@ These problems are known in the current development version. v1.11.0 and earlier
 | E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
-| Cooling | The fan runs when the oven is too cold, and stays off when it is too hot and during cooldown. |
-| Peak hold | The heater switches off when the hold period starts. |
-| Repeat runs | Only the first run after power-up starts from the beginning. Restart the controller before each run. |
 | Soak time | It is not saved. After a restart it is 0, so set it again before each run. |
+| Temperature control | The heater works almost as an on/off switch, so expect the temperature to swing around the setpoint. The PID gains still need rescaling. |
 | Fine-tuning | Adjusted gains are not kept between runs. |
 | Settings | Max Bake cannot be selected, and thermocouple offsets cannot be adjusted from the menus. |
 | Buzzer | It can stay on after a cycle ends or an E-STOP is acknowledged. |
@@ -119,14 +117,17 @@ The highest setpoint is 270°C, which leaves a margin below the 290°C over-temp
 2. Choose a recipe from the recipe list using **F1 (UP) / F2 (DOWN)**
 3. Press **S (SELECT)** to confirm and start
 4. The running display shows:
-   - Stage name (PREHEAT → SOAK → REFLOW → COOLDOWN → DONE) with elapsed time
+   - Stage name (PREHEAT → SOAK → REFLOW → HOLD → COOLDOWN) with elapsed time
    - Setpoint and actual temperatures
    - Heater power bar with percentage
    - Fan/cooling power bar with percentage
    - TC1 and TC2 individual temperatures
    - Mini temperature bar at the bottom (actual vs setpoint)
 5. During a run, press **F3 (LEFT) / F4 (RIGHT)** to toggle between the running display and a full-screen live temperature graph
-6. Cycle completes automatically; the buzzer sounds and the display returns to the menu
+6. During cooldown the heater is off and the fan follows the falling setpoint. Cooldown lasts at least 60 seconds and continues until the oven is below 100°C, for at most 5 more minutes
+7. The buzzer sounds and the display returns to the menu
+
+The fan also runs if the oven gets more than 5°C too hot, except during preheat. Heater and fan never run together.
 
 The only way to end a run early is the E-STOP.
 
@@ -319,7 +320,7 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 | Buzzer constant | Known issue after a cycle or E-STOP | Restart the controller |
 | Recipe won't save | 10 recipes already stored, or NVS corrupted | Edit an existing recipe. If NVS is corrupted, run `idf.py erase-flash` and flash again; this erases all recipes and settings |
 | Recipes or settings missing after a firmware update | Partition layout changed after v1.11.0 | Enter them again |
-| Wrong line frequency | Mains missing at startup | Check ZC input signal; fallback is 50Hz |
+| Wrong line frequency | Mains missing at startup | Check ZC input signal; the fallback is 50Hz, also if the measured value is not between 45 and 65Hz |
 
 ## Technical Specifications
 
@@ -330,7 +331,7 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 - **ADC range**: ±4.096V (ADS1015)
 - **Line frequency**: Auto-detected 50Hz or 60Hz via ZC interrupt timing
 - **Recipe storage**: 10 recipes in NVS
-- **PID zones**: 5 stages per recipe (PREHEAT/SOAK/REFLOW/COOLDOWN/IDLE)
+- **PID zones**: 5 stages per recipe (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN/IDLE)
 - **Feedforward**: Ramp-rate based, capped at 80% of max output
 - **Fine-tuning**: Per-profile, per-zone ±5% conservative adjustment, sequence-numbered precedence
 - **Temperature filtering**: EMA (alpha=0.15) on both thermocouples + filtered derivative in PID

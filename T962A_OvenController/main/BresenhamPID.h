@@ -13,7 +13,8 @@ public:
     void setGains(const PidGains& gains);
     void setCoolingGains(const PidGains& gains);
     void setSetpoint(float setpoint);
-    float compute(float input, float dt);
+    // Heater and cooling are never on together. Cooling starts COOLING_DEADBAND_C above setpoint.
+    float compute(float input, float dt, bool allowHeating = true, bool allowCooling = true);
     void setFeedforward(float ff);
     void setRawHeaterPower(float power);
     void setRawCoolingPower(float power);
@@ -35,6 +36,9 @@ public:
 
     static void measureLineFrequency();
     static uint32_t getHalfCycleUs();
+    // Half-cycle time from the time between the first and last of several pulses. Returns 0 if it
+    // does not match a 50 or 60 Hz supply.
+    static uint32_t halfCycleFromPulses(int64_t elapsedUs, int pulses);
     static float getLineFrequency();
     static uint32_t getPidIntervalMs();
     // Running count of mains half-cycles, used to notice a lost signal

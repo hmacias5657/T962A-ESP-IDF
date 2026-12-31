@@ -1,6 +1,7 @@
 #include "unity.h"
 #include "driver/gpio.h"
 #include "BresenhamPID.h"
+#include "freertos/task.h"
 
 // The stop latch and duties are shared by all instances, so clear them before each test
 void setUp(void) {
@@ -282,41 +283,90 @@ void test_output_clamped_01(void) {
     TEST_ASSERT_TRUE(output <= 1.0f);
 }
 
-// --- Cooling output tracks negative error ---
-void test_cooling_output_positive_on_overheat(void) {
+// --- Cooling ---
+static BresenhamPID coolingPid(float setpoint) {
     BresenhamPID pid;
     pid.reset();
-    PidGains heatGains = {1.0f, 0.0f, 0.0f};
-    PidGains coolGains = {1.0f, 0.0f, 0.0f};
-    pid.setGains(heatGains);
-    pid.setCoolingGains(coolGains);
-    pid.setSetpoint(200.0f);
-
-    pid.compute(250.0f, 1.0f);  // error = -50, heater off, but cooling positive
-    // Cooling output should be positive (ckp * error = 1.0 * -50 = -50 → clamped to 0)
-    // Note: cooling uses same error sign convention — positive error means need to heat,
-    // negative error means need to cool, but the code clamps cooling to [0,1]
-    float coolingOut = pid.getCoolingOutput();
-    TEST_ASSERT_TRUE(coolingOut >= 0.0f);
-    TEST_ASSERT_TRUE(coolingOut <= 1.0f);
+    pid.setGains({0.1f, 0.01f, 0.0f});
+    pid.setCoolingGains({0.1f, 0.05f, 0.0f});
+    pid.setSetpoint(setpoint);
+    return pid;
 }
 
-// --- Feedforward does not affect cooling ---
-void test_feedforward_no_cooling_effect(void) {
-    BresenhamPID pid;
-    pid.reset();
-    PidGains heatGains = {0.0f, 0.0f, 0.0f};
-    PidGains coolGains = {1.0f, 0.0f, 0.0f};
-    pid.setGains(heatGains);
-    pid.setCoolingGains(coolGains);
-    pid.setSetpoint(200.0f);
-    pid.setFeedforward(0.5f);
+void test_fan_runs_only_when_too_hot(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    pid.compute(100.0f, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getCoolingOutput());
+    pid.compute(250.0f, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pid.getCoolingOutput());
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().cooling);
+    TEST_ASSERT_EQUAL_INT(0, runPowerWindow().heater);
+}
 
-    float output = pid.compute(150.0f, 1.0f);  // error=50
-    // Heater: 0 + FF=0.5
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, output);
-    // Cooling: ckp*50=50→clamped to 1.0, NOT affected by feedforward
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, pid.getCoolingOutput());
+void test_fan_power_rises_above_the_deadband(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    pid.compute(200.0f + COOLING_DEADBAND_C - 1.0f, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getCoolingOutput());
+    pid.compute(200.0f + COOLING_DEADBAND_C + 5.0f, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.5f, pid.getCoolingOutput());
+}
+
+void test_long_heating_does_not_hold_the_fan_off(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    for (int i = 0; i < 50; i++)
+        pid.compute(100.0f, 2.0f);
+    pid.compute(250.0f, 0.1f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pid.getCoolingOutput());
+}
+
+void test_heater_and_fan_are_never_on_together(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    pid.setFeedforward(0.5f);
+    for (float temp = 150.0f; temp <= 250.0f; temp += 0.5f) {
+        float heater = pid.compute(temp, 1.0f);
+        TEST_ASSERT_TRUE(heater == 0.0f || pid.getCoolingOutput() == 0.0f);
+    }
+    // Feedforward still works close to the setpoint
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, pid.compute(201.0f, 1.0f));
+}
+
+void test_heating_or_cooling_can_be_disabled(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    pid.setFeedforward(0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.compute(100.0f, 1.0f, false, true));
+    TEST_ASSERT_EQUAL_INT(0, runPowerWindow().heater);
+    pid.compute(250.0f, 1.0f, false, true);  // cooldown
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().cooling);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.compute(250.0f, 1.0f, true, false));
+    TEST_ASSERT_EQUAL_INT(0, runPowerWindow().cooling);
+}
+
+// --- Mains frequency ---
+static int64_t s_halfCycleUs;
+static void mainsPulse(void) {
+    g_stubTimeUs += s_halfCycleUs;
+    BresenhamPID::handleZeroCrossing(nullptr);
+}
+static float measuredHz(int64_t halfCycleUs) {
+    s_halfCycleUs = halfCycleUs;
+    g_stubDelayHook = halfCycleUs > 0 ? mainsPulse : nullptr;
+    BresenhamPID::measureLineFrequency();
+    g_stubDelayHook = nullptr;
+    return BresenhamPID::getLineFrequency();
+}
+
+void test_mains_frequency_is_measured_correctly(void) {
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(10000));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, measuredHz(8333));
+}
+
+void test_implausible_mains_frequency_uses_default(void) {
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, measuredHz(8333));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(3000));   // noise
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, measuredHz(8333));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(20000));  // one pulse per full cycle
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, measuredHz(8333));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(0));      // no mains
 }
 
 // --- Multiple compute calls maintain integral continuity ---
@@ -367,9 +417,14 @@ int main(void) {
     RUN_TEST(test_reset_clears_state);
     RUN_TEST(test_resetIntegral_only_clears_integral);
     RUN_TEST(test_output_clamped_01);
-    RUN_TEST(test_cooling_output_positive_on_overheat);
-    RUN_TEST(test_feedforward_no_cooling_effect);
     RUN_TEST(test_integral_continuity);
     RUN_TEST(test_reports_duty_in_use_and_mains_pulses);
+    RUN_TEST(test_fan_runs_only_when_too_hot);
+    RUN_TEST(test_fan_power_rises_above_the_deadband);
+    RUN_TEST(test_long_heating_does_not_hold_the_fan_off);
+    RUN_TEST(test_heater_and_fan_are_never_on_together);
+    RUN_TEST(test_heating_or_cooling_can_be_disabled);
+    RUN_TEST(test_mains_frequency_is_measured_correctly);
+    RUN_TEST(test_implausible_mains_frequency_uses_default);
     return UNITY_END();
 }

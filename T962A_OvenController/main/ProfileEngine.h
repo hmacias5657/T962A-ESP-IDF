@@ -10,14 +10,20 @@ class ProfileEngine {
 public:
     ProfileEngine();
     void loadRecipe(const ReflowRecipe& recipe);
+    // Starts the run clock
+    void start(int64_t nowUs);
+    uint32_t elapsedSec(int64_t nowUs) const;
     float getSetpoint(uint32_t elapsedSec) const;
     float getRampRate(uint32_t elapsedSec) const;
     ReflowStage getStage(uint32_t elapsedSec) const;
+    // As above, but stays in cooldown while the oven is still hot, for a limited time
+    ReflowStage getStage(uint32_t elapsedSec, float temp) const;
     uint32_t getTotalDuration() const;
     const ReflowRecipe* getRecipe() const;
 
 private:
     ReflowRecipe _recipe;
     bool _loaded;
+    int64_t _startUs;
     float interpolate(float t, float t0, float t1, float v0, float v1) const;
 };

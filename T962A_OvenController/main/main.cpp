@@ -538,13 +538,33 @@ static void calibStep(const TemperatureData& temps) {
     }
 }
 
+// Starts a reflow or bake run. This is the only place that does, so that every run begins with the
+// same state. Called by the UI task; the control task leaves this data alone until the state
+// changes.
+static void startRun(const ReflowRecipe& recipe, SystemState state) {
+    g_profile.loadRecipe(recipe);
+    g_pid.reset();
+    g_tempReader.resetFilters();
+    g_telemetry = ThermalTelemetry();
+    g_tempHistoryCount = 0;
+    g_prevStage = STAGE_IDLE;
+    g_prevZone = -1;
+    g_tuner.resetMetrics(g_zoneMetrics, 0, 0);
+    if (g_telemetryQueue) {
+        xQueueOverwrite(g_telemetryQueue, &g_telemetry);
+    }
+    g_profile.start(esp_timer_get_time());
+    g_systemState = state; // last, because the control task takes over from here
+}
+
 // One control step of a reflow or bake run
 static void runStep(const TemperatureData& temps) {
+    g_telemetry.elapsedSec = g_profile.elapsedSec(esp_timer_get_time());
     float setpoint = g_profile.getSetpoint(g_telemetry.elapsedSec);
     g_telemetry.setpoint = setpoint;
     g_pid.setSetpoint(setpoint);
 
-    ReflowStage curStage = g_profile.getStage(g_telemetry.elapsedSec);
+    ReflowStage curStage = g_profile.getStage(g_telemetry.elapsedSec, temps.avg);
     g_telemetry.stage = curStage;
 
     int zone = g_tuner.selectZone(curStage);
@@ -557,7 +577,8 @@ static void runStep(const TemperatureData& temps) {
     }
 
     // Zone transition handling
-    if (curStage != g_prevStage || zone != g_prevZone) {
+    // Reflow and hold share a zone, so the hold keeps the integral built up while heating
+    if (zone != g_prevZone) {
         if (g_prevZone >= 0 && recipe && recipe->fineTuneEnabled) {
             // Fine-tune the completed zone
             ReflowRecipe* r = const_cast<ReflowRecipe*>(g_profile.getRecipe());
@@ -602,20 +623,20 @@ static void runStep(const TemperatureData& temps) {
     }
     g_pid.setFeedforward(feedforward);
 
-    // Heater off during cooldown
+    // Heater off during cooldown; the fan follows the falling setpoint
     if (curStage == STAGE_COOLDOWN) {
         g_pid.setFeedforward(0.0f);
-        g_pid.setRawHeaterPower(0.0f);
+        g_pid.compute(temps.avg, dt, false, true);
         g_telemetry.heaterPower = 0.0f;
         g_telemetry.coolingPower = g_pid.getCoolingOutput();
     } else {
-        g_pid.compute(temps.avg, dt);
+        // An oven that is still warm at the start waits for the ramp instead of being cooled
+        g_pid.compute(temps.avg, dt, true, curStage != STAGE_PREHEAT);
         g_telemetry.heaterPower = g_pid.getOutput();
         g_telemetry.coolingPower = g_pid.getCoolingOutput();
     }
 
     g_telemetry.actualTemp = temps.avg;
-    g_telemetry.elapsedSec += (g_pid.getPidIntervalMs() / 1000);
 
     if (g_telemetry.stage == STAGE_COMPLETE) {
         // Save fine-tuned gains on profile completion
@@ -915,14 +936,7 @@ static void uiTask(void* pvParameters) {
                                 if (s_listAction == 0 && !g_safety.canStart()) {
                                     blockedPasses = BLOCKED_MESSAGE_PASSES;
                                 } else if (s_listAction == 0) {
-                                    g_profile.loadRecipe(g_recipes[s_recipeCursor]);
-                                    g_pid.reset();
-                                    g_tempReader.resetFilters();
-                                    g_tempHistoryCount = 0;
-                                    g_prevStage = STAGE_IDLE;
-                                    g_prevZone = -1;
-                                    g_tuner.resetMetrics(g_zoneMetrics, 0, 0);
-                                    g_systemState = STATE_RUNNING;
+                                    startRun(g_recipes[s_recipeCursor], STATE_RUNNING);
                                 } else {
                                     s_editRecipe = g_recipes[s_recipeCursor];
                                     s_recipeField = 0;
@@ -1095,14 +1109,7 @@ static void uiTask(void* pvParameters) {
                                 bakeRecipe.coolingGains[z].kd = 0.2f;
                             }
                             ensureRecipeGainsFromCalib(bakeRecipe);
-                            g_profile.loadRecipe(bakeRecipe);
-                            g_pid.reset();
-                            g_tempReader.resetFilters();
-                            g_tempHistoryCount = 0;
-                            g_prevStage = STAGE_IDLE;
-                            g_prevZone = -1;
-                            g_tuner.resetMetrics(g_zoneMetrics, 0, 0);
-                            g_systemState = STATE_BAKING;
+                            startRun(bakeRecipe, STATE_BAKING);
                         }
                         g_display.renderBakeSetup(s_editBake, s_bakeField);
                         break;

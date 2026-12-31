@@ -21,6 +21,13 @@ All notable changes to this project will be documented in this file.
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
 ### Fixed
+- Every run now starts from the beginning. Only the first run after power-up did so before.
+- The cooling fan runs when the oven is too hot. It previously ran when the oven was too cold. Heater and fan are never on together, and cooling starts 5 °C above the setpoint.
+- The fan runs during cooldown, which now continues until the oven is below 100 °C, for at most 5 minutes after the profile ends.
+- The peak hold keeps heating. It was treated as cooldown, which switched the heater off. The display shows a separate HOLD stage.
+- Profile times use the real clock. Stages previously took about 1% (60 Hz) to 22% (50 Hz) longer than set.
+- Mains frequency is measured correctly (it read about 5% too high), and implausible values are rejected.
+- Bake mode starts at its target temperature instead of 25 °C.
 - The display is initialised before the UI task uses it. The previous order could crash at startup.
 - **Safety:** both outputs are switched off as the first step at startup.
 - **Safety:** the heater and fan switched back on after an E-STOP or fault, and could stay on after it was acknowledged. A stop now blocks both outputs until it is acknowledged, and they stay off afterwards. Tested on a computer only, not on hardware.
