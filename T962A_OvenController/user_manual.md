@@ -48,10 +48,10 @@ For ESP32-WROOM-32 development boards, including the WROOM-32U with external ant
 | F4 (RIGHT) | 39 | 10k to 3.3V |
 | S (SELECT) | 34 | 10k to 3.3V |
 | E-STOP | 35 | 10k to 3.3V (required), 100 nF to GND recommended |
-| Zero-crossing input | 4 | None if the detector pulls the line low; internal pull-up is on |
+| Zero-crossing input | 4 | 10k to 3.3V; see **Using parts of the original oven** for a detector |
 | Heater SSR | 16 | 10k to GND, so that it stays off while the ESP32 starts |
 | Cooling fan SSR | 17 | 10k to GND, for the same reason |
-| Buzzer | 18 | None |
+| Buzzer | 18 | Through a transistor if it is a 5V buzzer |
 | I2C SDA / SCL (ADS1015) | 22 / 23 | Usually on the ADS1015 board |
 | LCD D0–D7 | 25, 26, 27, 32, 33, 19, 21, 12 | None; see below for D7 |
 | LCD RS / E / CS1 / CS2 | 14 / 2 / 15 / 13 | None |
@@ -59,7 +59,7 @@ For ESP32-WROOM-32 development boards, including the WROOM-32U with external ant
 - **Keys** connect the pin to GND when pressed. The **E-STOP** works the other way round; see below.
 - **F3 is on the BOOT pin.** Do not hold F3 (or the board's BOOT button) while switching on, or the ESP32 starts in programming mode and the display stays blank. Switch off and on again to recover.
 - **LCD D7 is on GPIO 12, which must be low at power-up.** Before connecting the ESP32, power the display and measure D7 against GND. It must not be pulled high. Connect the display's R/W pin to GND so that it never drives the data lines.
-- **System fan:** connect it directly to its supply so that it always runs. The controller does not switch it.
+- **System fan:** the small fan for the electronics, 12V DC in the original oven. Connect it directly to its supply so that it always runs. The controller does not switch it.
 - **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V, not 5V: the ESP32 inputs do not tolerate 5V. Connect the ADS1015 ADDR pin to GND, which selects the address 0x48 that the firmware uses.
 
 ### E-STOP button
@@ -76,6 +76,46 @@ Releasing the button closes the contactor again. The controller keeps the SSR of
 A button with a normally open contact does not work with this firmware: the controller then shows "E-STOP pressed" all the time.
 
 Before the first use, go through the [first power-up checklist](commissioning_checklist.md).
+
+### Using parts of the original oven
+
+This section is based on a schematic of the **220 V** version (bankras.org, revision 0.2). The 120 V version may differ, so check each point on your oven before connecting anything.
+
+- **Protective earth:** in the original oven, paint can insulate the earth connection from the case. Remove the paint under the earth screw, use a toothed washer, and check every metal panel (see the checklist).
+- **Mains switch:** the original switch disconnects only the line wire, not neutral. Have it rewired so that it switches both.
+- **Mains inlet, cable, switch and fuse** must be rated for at least 15 A. Many inlets of this type are made for only 10 A.
+- **Zero-crossing detector:** the original board has none, so one must be added. See below.
+- **Heater SSR:** the original board controls the heater through a 5V two-pin connector, so the oven probably has an SSR already. Use it again only if its label matches the ratings below and it is not damaged.
+- **Cooling fan:** runs on line voltage. The original board switches it with a triac on the board, so a new controller needs the separate fan SSR.
+- **Supply:** the original transformer gives 9V AC, which the board turns into about 12V DC for the system fan and then 5V. A new controller needs 5V for the ESP32 board and the display, and 12V for the system fan.
+
+**Keypad connector:** 1 = GND, 2 = F1, 3 = F2, 4 = F3, 5 = F4, 6 = S. The original pull-up resistors are on the old board, so add those in the table above.
+
+**Display connector (20 pins, 5V supply):**
+
+| Pin | Signal | Connect to |
+|---|---|---|
+| 1 / 2 | VSS / VDD | GND / 5V |
+| 3 | V0 (contrast) | Middle of two 4.7k resistors in series: one goes to pin 18, the other through a 10k adjustable resistor to 5V |
+| 4 / 5 / 6 | RS / R/W / E | GPIO 14 / GND / GPIO 2 |
+| 7–14 | DB0–DB7 | GPIO 25, 26, 27, 32, 33, 19, 21, 12 |
+| 15 / 16 | CS1 / CS2 | GPIO 15 / GPIO 13 |
+| 17 | /RST | 10k to 5V and a capacitor, for example 100 nF, to GND. Not to the ESP32 |
+| 18 | VEE | Negative voltage from the display, only for the contrast resistors |
+| 19 / 20 | Backlight + / − | 5V / GND |
+
+Without the contrast circuit or the reset resistor, the display can stay blank although the firmware works.
+
+**Thermocouple colours:** the schematic gives red as plus and blue as minus. In the US colour code for type K, red is **minus**. Do not rely on the colours; the reading must rise when the sensor is warmed.
+
+**Zero-crossing detector from the 9V AC winding.** This avoids a direct connection to line voltage. It is a proposal that has not been built yet:
+
+1. Connect the 9V AC winding through a 1k, ¼ W resistor to pins 1 and 2 of an **H11AA1** optocoupler. The direction does not matter.
+2. Connect pin 4 to GND and pin 5 to GPIO 4, with 10k from pin 5 to 3.3V. Leave pins 3 and 6 open.
+
+GPIO 4 then gets one short pulse at each zero crossing, 120 per second at 60 Hz, as the firmware expects. The transformer must be connected before the E-STOP contactor.
+
+**SSR that does not switch reliably with 3.3V:** connect its plus input to 5V and its minus input to the collector of an NPN transistor such as a 2N3904, emitter to GND, base through 1k to GPIO 16 (or 17). Keep the 10k resistor from the GPIO to GND. The firmware does not need a change.
 
 ### Ratings for the 120 V model
 
@@ -100,7 +140,8 @@ These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A
 | E-STOP, power contact | 120 V AC, for the current of the contactor coil |
 | E-STOP, signal contact | Suitable for low-level signals, because it switches only 3.3 V and 0.3 mA |
 | Thermal cutoff in the coil circuit | 120 V AC, for the current of the contactor coil. The trip temperature is not decided yet (`Todo.md`, D7) |
-| Zero-crossing detector | 120 V AC, 60 Hz, with an isolated output of at most 3.3 V |
+| Zero-crossing detector | Connected to the 9V AC winding as described above, or a module for 120 V AC, 60 Hz with an isolated output of at most 3.3 V |
+| Mains inlet, cable and switch | 120 V, at least 15 A |
 | Test lamp at line voltage | 120 V, 40 to 100 W, incandescent or halogen |
 | Transformer for the 24 V test | 120 V input, 24 V AC output, rated for more than the 24 V lamp's power |
 

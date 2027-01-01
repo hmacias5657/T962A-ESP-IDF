@@ -28,7 +28,8 @@ With everything unpowered, measure with the multimeter:
 - [ ] Display R/W pin to GND: 0 Ω
 - [ ] ADS1015 ADDR pin to GND: 0 Ω
 - [ ] Heater and fan SSR outputs: nothing connected
-- [ ] Oven unplugged and heater wires disconnected: heater wires to the metal case: no connection (the meter shows OL). Total heater resistance about 8.7 Ω, as measured before. If it is clearly different, the ratings in the user manual do not apply
+- [ ] Oven unplugged: earth pin of the mains inlet to **bare metal of every case panel and the door**: less than 1 Ω. Paint often prevents this contact in the original oven. Without it, a fault can make the case live. Chassis measured once already: 0 Ω
+- [ ] Oven unplugged and heater wires disconnected: heater wires to the metal case: no connection (the meter shows OL). Measured once already: OL. Total heater resistance about 8.7 Ω, as measured before. If it is clearly different, the ratings in the user manual do not apply
 
 ## 2. Display and amplifier modules, without the ESP32
 
@@ -83,7 +84,7 @@ If your zero-crossing detector or SSR does not work at 24 V, skip the steps here
 
 **Setup:**
 
-- Feed the zero-crossing detector from the 24 V transformer if it works at that voltage. Before connecting it to GPIO 4, check that its output never exceeds 3.3V.
+- Feed the zero-crossing detector from the 24 V transformer if it works at that voltage. For the H11AA1 detector from the user manual, use a 3.3k, ½ W resistor instead of 1k during this test, and change it back before connecting the 9 V winding. Before connecting it to GPIO 4, check that its output never exceeds 3.3V.
 - Connect the lamp to the same transformer through the **heater SSR**. Check in the SSR's data sheet that it can switch 24 V AC, and that its input works with 3V and less than about 12 mA. Otherwise it needs a transistor.
 - The thermocouples stay at room temperature.
 
@@ -129,7 +130,8 @@ Only after all steps above, with the complete wiring, but **mains still disconne
 - [ ] The second E-STOP contact is in series with the coil of the contactor that feeds the heater SSR. Measured with the multimeter, the coil circuit opens when the button is pressed
 - [ ] The independent thermal cutoff is in the same coil circuit, or directly in the heater supply, and suits the oven
 - [ ] The zero-crossing detector is connected before the contactor, so that the mains signal remains during an E-STOP
-- [ ] The metal case is connected to protective earth
+- [ ] The metal case is connected to protective earth: repeat the measurement from part 1 with the final wiring
+- [ ] The mains switch disconnects both line and neutral
 
 ## 8. Outputs at line voltage, with a lamp instead of the heater
 

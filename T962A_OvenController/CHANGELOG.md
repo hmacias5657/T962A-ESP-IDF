@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - **Safety:** a run stops within about a second if the zero-crossing signal is lost, and cannot start without it. An output could previously stay on.
 - **Safety:** a watchdog restarts the controller if a task hangs for 5 seconds. After a crash or watchdog restart, the outputs stay off until the user acknowledges it.
 - The stop screen shows the reason for the stop.
-- A checklist for the first power-up, `commissioning_checklist.md`, and ratings for the mains parts of the 120 V model in the user manual.
+- A checklist for the first power-up, `commissioning_checklist.md`, and ratings for the mains parts of the 120 V model and the connections of the original oven in the user manual.
 - The profile clock waits for the oven: it pauses while the oven is more than 20 °C behind, and until the peak is reached within 3 °C. The display shows WAIT. A reflow run stops after waiting 5 minutes in total, a bake after 20. Previously a slow oven could finish a profile without melting the solder. Bake time now counts from when the oven is hot.
 - A run can be ended normally by pressing S twice. The heater switches off and the oven cools down.
 - The stop screen shows both sensor temperatures.

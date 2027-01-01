@@ -12,7 +12,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
-- [x] **D9** Oven model: 120 V (user decision). Heater resistance 8.7 Ω (measured by the user): 13.8 A, about 1650 W. Ratings in the manual are for this value. The cooling fan is an AC fan (confirmed by the user); its voltage and current are still to be read from the label, to size its SSR
+- [x] **D9** Oven model: 120 V (user decision). Heater resistance 8.7 Ω (measured by the user): 13.8 A, about 1650 W. Ratings in the manual are for this value. The cooling fan is an AC fan (confirmed by the user); its voltage and current are still to be read from the label, to size its SSR. Heater to case: OL (measured by the user)
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [x] **D3** E-STOP: normally closed (user decision). Recommended wiring with a second contact that cuts the heater power through a contactor is in the user manual
 - [x] **D4** The fan stays off during an E-STOP (user decision)
@@ -96,6 +96,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist.md](T962A_OvenController/commissioning_checklist.md).
 
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
+- [ ] **H6** Mains-side corrections before line voltage is used: protective earth (chassis to plug earth 0 Ω, measured by the user; door and removable panels still to be checked), switch for line and neutral, parts for at least 15 A, zero-crossing detector added (the original board has none)
 - [ ] **H2** Lamp instead of the heater, first at 24 V, then at line voltage (120 V): power output, E-STOP, watchdog, faults, lost mains signal
 - [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
 - [ ] **H3** Measure the offset of both AD8495 modules, then compare thermocouples with a reference probe
@@ -131,3 +132,4 @@ H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist
 | 2026-12-31 | D3, D4, S11: normally closed E-STOP with its own interrupt, release needed before acknowledging, fan stays off; first power-up checklist | Firmware builds; 15 of 15 host test programs pass; 8 of 8 versions with broken button code are caught; `clang-tidy` and format check pass; checklist readings taken from the firmware with a simulated oven where possible; not checked on hardware |
 | 2026-12-31 | D9: ratings for the 120 V model in the manual, checklist adapted | Text only; 1500 W taken from seller data, not from the type plate |
 | 2026-12-31 | Ratings in the manual changed from the assumed 1500 W to the measured 8.7 Ω | Recalculated; text only |
+| 2026-12-31 | Manual and checklist: connectors, contrast, earth, zero-crossing detector and SSR driver, from a schematic of the 220 V version | Compared with the schematic; the detector and driver circuits have not been built; the 120 V version may differ |
