@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Reflow_Oven_Prototype")(type "KiCad")(uri "${KIPRJMOD}/Reflow_Oven_Prototype.kicad_sym")(options "")(descr "Modules, original connectors and mains parts"))
+)

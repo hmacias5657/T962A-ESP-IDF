@@ -19,6 +19,12 @@ dist/
 *~
 .DS_Store
 
+# KiCad local files
+*.kicad_prl
+*-backups/
+fp-info-cache
+~*.lck
+
 # Firmware binaries
 *.bin
 *.elf

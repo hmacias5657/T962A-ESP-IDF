@@ -80,6 +80,7 @@ Two tasks run on separate cores and exchange only messages (`OvenLink.h`):
 An interrupt at each zero crossing switches the outputs in full mains cycles, spread evenly. The E-STOP button has its own interrupt, which blocks the outputs without waiting for a task.
 
 ```
+Hardware/Reflow_Oven_Prototype/  # KiCad schematic of the through-hole prototype, PDF, parts list
 T962A_OvenController/
 ├── user_manual.md              # Wiring, operation and troubleshooting
 ├── commissioning_checklist.md  # First power-up, step by step

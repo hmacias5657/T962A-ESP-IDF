@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "filename": "Reflow_Oven_Prototype.kicad_pro",
+    "version": 3
+  },
+  "schematic": {
+    "meta": {
+      "version": 1
+    }
+  },
+  "sheets": [
+    [
+      "f7a2c22a-1fb1-50a0-a1cf-1ba7c76a75be",
+      "Root"
+    ],
+    [
+      "ccdad476-bc82-53d8-baf3-6c23c1fe40e4",
+      "Mains wiring (outside the board)"
+    ]
+  ],
+  "text_variables": {}
+}

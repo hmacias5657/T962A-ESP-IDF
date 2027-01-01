@@ -84,7 +84,7 @@ If your zero-crossing detector or SSR does not work at 24 V, skip the steps here
 
 **Setup:**
 
-- Feed the zero-crossing detector from the 24 V transformer if it works at that voltage. For the H11AA1 detector from the user manual, use a 3.3k, ½ W resistor instead of 1k during this test, and change it back before connecting the 9 V winding. Before connecting it to GPIO 4, check that its output never exceeds 3.3V.
+- Feed the zero-crossing detector from the 24 V transformer if it works at that voltage. For the H11L1 detector from the user manual, use a 3.3k, ½ W resistor instead of 1k during this test, and change it back before connecting the 9 V winding. Before connecting it to GPIO 4, check that its output never exceeds 3.3V.
 - Connect the lamp to the same transformer through the **heater SSR**. Check in the SSR's data sheet that it can switch 24 V AC, and that its input works with 3V and less than about 12 mA. Otherwise it needs a transistor.
 - The thermocouples stay at room temperature.
 

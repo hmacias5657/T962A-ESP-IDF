@@ -38,6 +38,8 @@ These problems are known in the current development version. v1.11.0 and earlier
 
 ## Wiring
 
+The complete circuit of the through-hole prototype is in `Hardware/Reflow_Oven_Prototype`, as a KiCad project and as a [PDF](../Hardware/Reflow_Oven_Prototype/Reflow_Oven_Prototype.pdf). It has not been built yet. Sheet 2 shows the mains wiring.
+
 For ESP32-WROOM-32 development boards, including the WROOM-32U with external antenna. All signals are 3.3V.
 
 | Signal | GPIO | External resistor |
@@ -102,7 +104,7 @@ This section is based on a schematic of the **220 V** version (bankras.org, revi
 | 15 / 16 | CS1 / CS2 | GPIO 15 / GPIO 13 |
 | 17 | /RST | 10k to 5V and a capacitor, for example 100 nF, to GND. Not to the ESP32 |
 | 18 | VEE | Negative voltage from the display, only for the contrast resistors |
-| 19 / 20 | Backlight + / − | 5V / GND |
+| 19 / 20 | Backlight + / − | 5V / GND through 10 Ω, 1 W. The original board limits the current with a transistor; use a smaller resistor only if the backlight is too dark and the measured current is acceptable |
 
 Without the contrast circuit or the reset resistor, the display can stay blank although the firmware works.
 
@@ -110,8 +112,10 @@ Without the contrast circuit or the reset resistor, the display can stay blank a
 
 **Zero-crossing detector from the 9V AC winding.** This avoids a direct connection to line voltage. It is a proposal that has not been built yet:
 
-1. Connect the 9V AC winding through a 1k, ½ W resistor to pins 1 and 2 of an **H11AA1** optocoupler. The direction does not matter.
-2. Connect pin 4 to GND and pin 5 to GPIO 4, with 10k from pin 5 to 3.3V. Leave pins 3 and 6 open.
+1. Connect the 9V AC winding through a 1k, ½ W resistor to the two AC pins of a small bridge rectifier, for example a DF04M. Do not add a capacitor after the bridge, because it would remove the zero crossings.
+2. Connect the bridge's plus to pin 1 and its minus to pin 2 of an **H11L1** optocoupler. The H11L1 has only one LED inside, so without the bridge it would give half the pulses.
+3. Connect pin 6 to 3.3V and pin 5 to GND, with 100 nF between them, close to the part.
+4. Connect pin 4 to GPIO 4, with 10k from pin 4 to 3.3V. Leave pin 3 open.
 
 GPIO 4 then gets one short pulse at each zero crossing, 120 per second at 60 Hz, as the firmware expects. The transformer must be connected before the E-STOP contactor. A small transformer with almost no load gives more than 9V, up to about 14V; the circuit allows for this.
 
@@ -134,9 +138,10 @@ These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A
 | Supply circuit | Dedicated 120 V, 20 A circuit with GFCI protection. 15 A is too small: 13.8 A for a long time needs a circuit of at least 17.3 A. Do not use the circuit for other large loads at the same time |
 | Heater wiring | 12 AWG copper or larger. Near the heaters, use wire with high-temperature insulation |
 | Fuse in the oven | 20 A, at least 125 V AC |
+| Second fuse for the small loads | 3.15 A time-delay, at least 125 V AC, in the line wire to the transformer, 12 V supply, contactor coil and fan SSR. The 20 A fuse does not protect their thinner wires. Check the value when the fan's label can be read |
 | Heater SSR | Zero-crossing type for AC loads, 40 A, load voltage including 120 V (often marked 24–280 V AC), input including 3 V DC (often marked 3–32 V DC). Mount it on a heat sink made for at least 20 A, because the SSR typically gives off 15 to 21 W |
 | Cooling fan SSR | Zero-crossing type for AC loads, same voltages. At least 3 times the current on the fan's label, and suitable for motors. Its minimum load current must be below the fan's current. If the label cannot be read yet: 5 to 10 A with a minimum load current of 50 mA or less suits a typical small AC fan, but check it against the label before connecting the fan |
-| Contactor | At least 25 A for resistive loads (AC-1), 120 V AC / 60 Hz coil |
+| Contactor | Two poles, for line and neutral of the heater. At least 25 A for resistive loads (AC-1), 120 V AC / 60 Hz coil |
 | E-STOP, power contact | 120 V AC, for the current of the contactor coil |
 | E-STOP, signal contact | Suitable for low-level signals, because it switches only 3.3 V and 0.3 mA |
 | Thermal cutoff in the coil circuit | 120 V AC, for the current of the contactor coil. The trip temperature is not decided yet (`Todo.md`, D7) |
