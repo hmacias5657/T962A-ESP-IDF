@@ -21,6 +21,7 @@ dist/
 
 # KiCad local files
 *.kicad_prl
+.history/
 *-backups/
 fp-info-cache
 ~*.lck

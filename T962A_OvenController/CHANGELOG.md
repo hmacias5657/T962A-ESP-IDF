@@ -17,7 +17,7 @@ All notable changes to this project will be documented in this file.
 - Recipes can be renamed and deleted: choose a recipe under Edit Recipe.
 - Thermocouple offsets can be set under Calibration, while watching the current reading.
 - UP and DOWN repeat while held.
-- KiCad schematic of a through-hole prototype in `Hardware/Reflow_Oven_Prototype`, with PDF and parts list. The zero-crossing detector in the manual now uses an H11L1 with a bridge rectifier instead of an H11AA1.
+- KiCad schematic of a through-hole prototype in `Hardware/Reflow_Oven_Prototype`, with PDF and parts list. USB and the 12 V supply can be connected together, and the display also works from USB. The zero-crossing detector in the manual now uses an H11L1 with a bridge rectifier instead of an H11AA1.
 - MIT licence for the project, and the licence text of the U8g2 display library.
 - The display reports when settings or recipes cannot be saved or loaded, and when the recipe list is full.
 

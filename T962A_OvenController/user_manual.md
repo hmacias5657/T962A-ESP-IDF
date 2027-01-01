@@ -64,6 +64,14 @@ For ESP32-WROOM-32 development boards, including the WROOM-32U with external ant
 - **System fan:** the small fan for the electronics, 12V DC in the original oven. Connect it directly to its supply so that it always runs. The controller does not switch it.
 - **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V, not 5V: the ESP32 inputs do not tolerate 5V. Connect the ADS1015 ADDR pin to GND, which selects the address 0x48 that the firmware uses.
 
+### 5 V supply and USB
+
+A Schottky diode (1N5822) connects the 5 V supply to the 5V pin of the ESP32 board, with the stripe towards the ESP32. It keeps USB power out of the supply. The ESP32-DevKitC V4 has a second diode that keeps the supply out of the computer. Together they allow USB and the 12 V supply to be connected at the same time. Some other boards do not have the second diode; the [first power-up checklist](commissioning_checklist.md) shows how to test for it.
+
+- Set the step-down converter to **5.25 V** before connecting anything to it. The diode takes about 0.35 V, so the ESP32 board, the display and the buzzer get about 4.9 V.
+- Connect the 5 V side of the display and the buzzer to the 5V pin of the ESP32 board, after the diode. They then also work with USB alone, which makes setting up easier.
+- Connect the SSR outputs before the diode. With USB alone they have no power, so the heater and the fan cannot be switched on.
+
 ### E-STOP button
 
 Use a latching emergency stop button with **two normally closed contacts**:
@@ -146,7 +154,7 @@ These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A
 | E-STOP, signal contact | Suitable for low-level signals, because it switches only 3.3 V and 0.3 mA |
 | Thermal cutoff in the coil circuit | 120 V AC, for the current of the contactor coil. The trip temperature is not decided yet (`Todo.md`, D7) |
 | Zero-crossing detector | Connected to the 9V AC winding as described above, or a module for 120 V AC, 60 Hz with an isolated output of at most 3.3 V |
-| Controller supply | Enclosed, isolated and safety-approved (UL or equivalent) supply, 120 V AC to 12 V DC, at least 1.5 A. Plus a step-down converter to 5 V, at least 2 A, for the ESP32 board and the display |
+| Controller supply | Enclosed, isolated and safety-approved (UL or equivalent) supply, 120 V AC to 12 V DC, at least 1.5 A. Plus an adjustable step-down converter, at least 2 A, for the ESP32 board and the display. Set it to 5.25 V; see below |
 | Mains inlet, cable and switch | 120 V, at least 15 A |
 | Test lamp at line voltage | 120 V, 40 to 100 W, incandescent or halogen |
 | Transformer for the 24 V test | 120 V input, 24 V AC output, rated for more than the 24 V lamp's power |

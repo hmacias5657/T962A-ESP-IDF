@@ -7,7 +7,7 @@
 	(title_block
 		(title "T962A prototype: wiring outside the board")
 		(date "2027-01-01")
-		(rev "0.1")
+		(rev "0.3")
 		(comment 1 "Through-hole prototype for protoboard. Not built or tested yet.")
 		(comment 2 "Pins follow T962A_OvenController/main/Config.h")
 	)
@@ -4330,10 +4330,10 @@
 			(uuid "1558dd34-aee2-597f-90cd-17ef6c9de7b9")
 		)
 		(pin "11"
-			(uuid "f2e2cadc-0316-485e-b6e0-19ef67e81251")
+			(uuid "77b2b17f-f7fc-4783-91e8-2a7bb348d1d2")
 		)
 		(pin "12"
-			(uuid "0da7c716-1079-46cb-969f-93b2d28fbbe0")
+			(uuid "3c671d31-4eaa-4ae6-afec-756b8091db26")
 		)
 		(instances
 			(project "Reflow_Oven_Prototype"
@@ -4885,10 +4885,10 @@
 			(uuid "58ce051f-746d-55f2-9a6a-9e9166518434")
 		)
 		(pin "21"
-			(uuid "eec44e43-0746-4234-a1f5-356d58934e5c")
+			(uuid "e11e42ff-6b60-4f91-8e8a-e2d26a7b9b6d")
 		)
 		(pin "22"
-			(uuid "b4984157-f9c8-4ee2-9761-fa7e4d08a334")
+			(uuid "05719038-270c-4296-881a-7aaa40f865d6")
 		)
 		(instances
 			(project "Reflow_Oven_Prototype"

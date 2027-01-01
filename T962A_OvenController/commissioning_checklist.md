@@ -2,7 +2,7 @@
 
 For the first tests of the controller on real hardware. Work from top to bottom, and do not go on while a step gives another result than expected. The pins are listed under **Wiring** in the [user manual](user_manual.md).
 
-> **The oven's heater and fan stay disconnected for the whole checklist.** Parts 1 to 7 use only USB power and a low-voltage transformer. Only part 8 uses line voltage (120 V AC for this oven), with a lamp instead of the heater. Mains wiring must be done by someone qualified for it.
+> **The oven's heater and fan stay disconnected for the whole checklist.** Parts 1 to 7 use only USB power, the enclosed 12 V supply and a low-voltage transformer. Only part 8 uses line voltage (120 V AC for this oven), with a lamp instead of the heater. Mains wiring must be done by someone qualified for it.
 
 **You need:** a multimeter, a room thermometer, a cup of warm water (about 40°C) and one of hot water (about 50°C), jumper wires, a transformer with a 24 V AC output, a 24 V lamp, and for part 8 a 120 V lamp. For the last test in part 6, also a computer with ESP-IDF.
 
@@ -26,6 +26,7 @@ With everything unpowered, measure with the multimeter:
 - [ ] GPIO 34, 35, 36 and 39 to 3.3V: about 10 kΩ each, with no key pressed and **the E-STOP connector unplugged**
 - [ ] E-STOP plugged in again, GPIO 35 to GND: about 0 Ω. Press the button: about 10 kΩ or more
 - [ ] Display R/W pin to GND: 0 Ω
+- [ ] Diode on the ESP32 board: plug a USB cable into the board only, not into the computer. Set the multimeter to diode test, with red on the board's 5V pin and black on the 5V contact of the cable's free end: no connection (OL). With the probes swapped: about 0.2 to 0.5 V. If it conducts both ways, the board has no diode: never connect USB and the 12 V supply at the same time
 - [ ] ADS1015 ADDR pin to GND: 0 Ω
 - [ ] Heater and fan SSR outputs: nothing connected
 - [ ] Oven unplugged: earth pin of the mains inlet to **bare metal of every case panel and the door**: less than 1 Ω. Paint often prevents this contact in the original oven. Without it, a fault can make the case live. Chassis measured once already: 0 Ω
@@ -33,6 +34,7 @@ With everything unpowered, measure with the multimeter:
 
 ## 2. Display and amplifier modules, without the ESP32
 
+- [ ] Step-down converter with nothing connected to its output: set it to **5.25 V**. Switch off before connecting the rest
 - [ ] Power only the display. Measure its D7 pin to GND: **close to 0 V**. If it is pulled high, the ESP32 may not start; correct this first
 - [ ] Power both AD8495 modules from **3.3V**, with the thermocouples connected and at room temperature. Measure each OUT to GND. Offset = voltage − 0.005 × room temperature. Example: 1.36 V at 22°C gives 1.25 V
 - [ ] The two offsets are within about 0.01 V of each other (0.01 V is 2°C)
@@ -40,6 +42,10 @@ With everything unpowered, measure with the multimeter:
 
 ## 3. Start, display and keys (USB power only)
 
+Leave the 12 V supply off. The display and the buzzer also work from USB. The contrast can differ slightly between USB and the 12 V supply.
+
+- [ ] USB only: 5V pin of the ESP32 board to GND: about 4.5 to 5 V
+- [ ] USB only: + contact of the heater SSR connector to GND: less than 1 V. If it is about 5 V, the 1N5822 is missing or the wrong way round
 The zero-crossing signal is not connected yet.
 
 - [ ] Run `idf.py set-target esp32`, then `idf.py -p PORT flash monitor`. Replace PORT with your serial port. Expected in the monitor: `OvenController v1.11.0 starting...`, after about 2 seconds `ZC freq measurement timed out`, then `Startup complete, 0 recipes`
@@ -48,6 +54,10 @@ The zero-crossing signal is not connected yet.
 - [ ] **Run Reflow**, then S: "No recipes yet"
 - [ ] **Settings**: F4 moves to the other line, F3 goes back to the menu
 - [ ] GPIO 16 and GPIO 17 to GND: 0 V. Switch the power off and on: they stay at 0 V
+
+Then unplug USB and switch on the 12 V supply:
+
+- [ ] 5V pin of the ESP32 board to GND: about 4.7 to 5.1 V, and its 3.3V pin 3.2 to 3.4 V. The display shows the menu
 
 If the display stays blank, check that F3 was not held during power-up, then check the display wiring.
 
@@ -85,6 +95,7 @@ If your zero-crossing detector or SSR does not work at 24 V, skip the steps here
 **Setup:**
 
 - Feed the zero-crossing detector from the 24 V transformer if it works at that voltage. For the H11L1 detector from the user manual, use a 3.3k, ½ W resistor instead of 1k during this test, and change it back before connecting the 9 V winding. Before connecting it to GPIO 4, check that its output never exceeds 3.3V.
+- Switch on the 12 V supply. The SSR outputs get no power from USB. If the diode test in part 1 failed, unplug USB first.
 - Connect the lamp to the same transformer through the **heater SSR**. Check in the SSR's data sheet that it can switch 24 V AC, and that its input works with 3V and less than about 12 mA. Otherwise it needs a transistor.
 - The thermocouples stay at room temperature.
 
