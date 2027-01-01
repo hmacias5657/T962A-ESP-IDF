@@ -79,22 +79,22 @@ Before the first use, go through the [first power-up checklist](commissioning_ch
 
 ### Ratings for the 120 V model
 
-These values assume the 1500 W that sellers give for the T962A, which is 12.5 A at 120 V. They are a guide for choosing parts. Whoever does the mains wiring must confirm them against the type plate, the data sheets and the local electrical code.
+These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A and about 1650 W at 120 V. Sellers give 1500 W for the T962A. The values are a guide for choosing parts. Whoever does the mains wiring must confirm them against the type plate, the data sheets and the local electrical code.
 
-**First check the real current.** Unplug the oven, disconnect the heater wires and measure the heater's total resistance, as it is connected in the oven. Current = 120 ÷ resistance.
+**For another oven, first check the real current.** Unplug the oven, disconnect the heater wires and measure the heater's total resistance, as it is connected in the oven. Current = 120 ÷ resistance.
 
 | Measured | Current at 120 V | Meaning |
 |---|---|---|
-| About 9.6 Ω | 12.5 A | 1500 W; the table below applies |
+| About 8.5 to 10 Ω | 12 to 14 A | 1450 to 1700 W; the table below applies |
 | Clearly less, for example 4.4 Ω | 27 A | The table below is **too small**. Have the parts and the circuit sized for the measured current |
 | Clearly more, for example 38 Ω | 3 A | Probably heaters for 240 V, which give only a quarter of their power at 120 V |
 
-| Part | Rating for 1500 W at 120 V |
+| Part | Rating for 13.8 A at 120 V |
 |---|---|
-| Supply circuit | Dedicated 120 V, 20 A circuit with GFCI protection. 15 A is too small: 12.5 A for a long time needs a circuit of at least 15.6 A |
+| Supply circuit | Dedicated 120 V, 20 A circuit with GFCI protection. 15 A is too small: 13.8 A for a long time needs a circuit of at least 17.3 A. Do not use the circuit for other large loads at the same time |
 | Heater wiring | 12 AWG copper or larger. Near the heaters, use wire with high-temperature insulation |
 | Fuse in the oven | 20 A, at least 125 V AC |
-| Heater SSR | Zero-crossing type for AC loads, 40 A, load voltage including 120 V (often marked 24–280 V AC), input including 3 V DC (often marked 3–32 V DC). Mount it on a heat sink made for at least 15 A, because it typically gives off 15 to 20 W |
+| Heater SSR | Zero-crossing type for AC loads, 40 A, load voltage including 120 V (often marked 24–280 V AC), input including 3 V DC (often marked 3–32 V DC). Mount it on a heat sink made for at least 20 A, because the SSR typically gives off 15 to 21 W |
 | Cooling fan SSR | Zero-crossing type for AC loads, same voltages. At least 3 times the current on the fan's label, and suitable for motors. Its minimum load current must be below the fan's current |
 | Contactor | At least 25 A for resistive loads (AC-1), 120 V AC / 60 Hz coil |
 | E-STOP, power contact | 120 V AC, for the current of the contactor coil |

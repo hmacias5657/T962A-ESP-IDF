@@ -14,7 +14,7 @@ For the first tests of the controller on real hardware. Work from top to bottom,
 | TC1 amplifier: OUT voltage / offset | ______ V / ______ V |
 | TC2 amplifier: OUT voltage / offset | ______ V / ______ V |
 | Mains frequency shown | ______ Hz |
-| Heater resistance / current (120 ÷ resistance) | ______ Ω / ______ A |
+| Heater resistance / current (120 ÷ resistance) | 8.7 Ω / 13.8 A |
 | Date, firmware commit | ______ |
 
 ## 1. Before connecting power
@@ -28,7 +28,7 @@ With everything unpowered, measure with the multimeter:
 - [ ] Display R/W pin to GND: 0 Ω
 - [ ] ADS1015 ADDR pin to GND: 0 Ω
 - [ ] Heater and fan SSR outputs: nothing connected
-- [ ] Oven unplugged and heater wires disconnected: total heater resistance about 9.6 Ω, which is 1500 W at 120 V. If it is clearly different, the ratings in the user manual do not apply
+- [ ] Oven unplugged and heater wires disconnected: heater wires to the metal case: no connection (the meter shows OL). Total heater resistance about 8.7 Ω, as measured before. If it is clearly different, the ratings in the user manual do not apply
 
 ## 2. Display and amplifier modules, without the ESP32
 

@@ -12,7 +12,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
-- [x] **D9** Oven model: 120 V (user decision). Ratings in the manual assume 1500 W; confirm by measuring the heater resistance (H1)
+- [x] **D9** Oven model: 120 V (user decision). Heater resistance 8.7 Ω (measured by the user): 13.8 A, about 1650 W. Ratings in the manual are for this value
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [x] **D3** E-STOP: normally closed (user decision). Recommended wiring with a second contact that cuts the heater power through a contactor is in the user manual
 - [x] **D4** The fan stays off during an E-STOP (user decision)
@@ -130,3 +130,4 @@ H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist
 | 2026-12-31 | D6, Q8: MIT licence, U8g2 licence text | Text only; U8g2 licence copied from its repository |
 | 2026-12-31 | D3, D4, S11: normally closed E-STOP with its own interrupt, release needed before acknowledging, fan stays off; first power-up checklist | Firmware builds; 15 of 15 host test programs pass; 8 of 8 versions with broken button code are caught; `clang-tidy` and format check pass; checklist readings taken from the firmware with a simulated oven where possible; not checked on hardware |
 | 2026-12-31 | D9: ratings for the 120 V model in the manual, checklist adapted | Text only; 1500 W taken from seller data, not from the type plate |
+| 2026-12-31 | Ratings in the manual changed from the assumed 1500 W to the measured 8.7 Ω | Recalculated; text only |
