@@ -11,8 +11,7 @@ enum ReflowStage : uint8_t {
     STAGE_REFLOW,
     STAGE_HOLD,
     STAGE_COOLDOWN,
-    STAGE_COMPLETE,
-    STAGE_FAULT
+    STAGE_COMPLETE
 };
 
 struct PidGains {

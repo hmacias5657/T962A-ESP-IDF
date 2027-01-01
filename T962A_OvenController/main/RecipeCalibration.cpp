@@ -2,6 +2,7 @@
 #include "AITuner.h"
 #include "ProfileEngine.h"
 #include "RecipeRecord.h"
+#include <cmath>
 
 void calibratedTimes(const ReflowRecipe& recipe, const float* heatRates, int& outNewRamp,
                      int& outNewReflow) {
@@ -26,7 +27,7 @@ void calibratedTimes(const ReflowRecipe& recipe, const float* heatRates, int& ou
         float avg = rampSum / rampCnt;
         float range = ProfileEngine::rampTarget(recipe) - ambient;
         if (range > 0.0f && avg > 0.0f) {
-            outNewRamp = (int)(range / avg * CALIB_SAFETY_MARGIN + 0.5f);
+            outNewRamp = (int)lroundf(range / avg * CALIB_SAFETY_MARGIN);
             if (outNewRamp < 5)
                 outNewRamp = 5;
         }
@@ -44,7 +45,7 @@ void calibratedTimes(const ReflowRecipe& recipe, const float* heatRates, int& ou
         float avg = reflSum / reflCnt;
         float range = peak - soak;
         if (range > 0.0f && avg > 0.0f) {
-            outNewReflow = (int)(range / avg * CALIB_SAFETY_MARGIN + 0.5f);
+            outNewReflow = (int)lroundf(range / avg * CALIB_SAFETY_MARGIN);
             if (outNewReflow < 5)
                 outNewReflow = 5;
         }

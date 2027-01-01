@@ -198,7 +198,7 @@ void test_run_screens_fit(void) {
     const char* hints[] = {"S:Stop", "Press S again to stop", "Stopped, cooling down"};
     for (int f = 0; f < 2; f++) {
         g_display.setUseFahrenheit(f);
-        for (int stage = STAGE_IDLE; stage <= STAGE_FAULT; stage++) {
+        for (int stage = STAGE_IDLE; stage <= STAGE_COMPLETE; stage++) {
             ThermalTelemetry t = {MAX_SETPOINT_C,       289.0f, 1.0f, 1.0f, 999 * 60 + 59,
                                   (ReflowStage)stage, HOT,    true};
             g_display.renderRunning(t, hints[stage % 3]);

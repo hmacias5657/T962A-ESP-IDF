@@ -32,6 +32,8 @@ All notable changes to this project will be documented in this file.
 - The custom partition table is now actually used. The `nvs2` partition was reduced to 128 KB so that the table fits in 4 MB of flash. Settings saved by earlier builds may be lost, because those used the default table.
 - The control and display tasks exchange messages instead of sharing variables. `main.cpp` is split into run control, user interface and storage.
 - "No recipes yet" is shown when a list of recipes is empty.
+- CI also checks the code for likely faults with `clang-tidy`, and the host tests cover more of the safety checks, calibration and run control.
+- There is one README, in the project root. README and user manual now describe the current firmware.
 - ESP-IDF is pinned to 5.2.x (5.2.2 in CI).
 - Source files reformatted with `clang-format` 18.1.8; no functional change.
 
@@ -72,6 +74,9 @@ All notable changes to this project will be documented in this file.
 - Key presses without a function during a run are discarded. An S press could previously acknowledge a later E-STOP or start another run.
 - Clean builds failed because the firmware renaming step ran before the binary existed. Incremental builds labelled the previous firmware as the new one.
 - CI: load the ESP-IDF environment, repair the invalid `.clang-format`, and pin the `clang-format` version.
+
+### Removed
+- Code that was never used: gain scheduling functions, unused settings and buzzer patterns, and integral and derivative gains for the fan, which had no effect.
 
 ## [1.11.0] — 2026-06-03
 

@@ -129,7 +129,12 @@ void test_feedforward_cap(void) {
     pid.setSetpoint(0.0f);
 
     float output = pid.compute(0.0f, 1.0f);  // error=0, no PID, only FF
-    TEST_ASSERT_TRUE(output <= 0.81f);  // FF capped at 0.80 + small tolerance
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, FF_CAP_PCT, output);
+    pid.setFeedforward(-0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.compute(0.0f, 1.0f));
+    pid.setGains({1.0f, 0.0f, 0.0f});
+    pid.setSetpoint(20.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.2f, pid.compute(0.0f, 1.0f));  // not reduced either
 }
 
 // --- Error negative zeroes heater ---
@@ -251,8 +256,20 @@ void test_output_clamped_01(void) {
     pid.setSetpoint(1000.0f);  // Very high setpoint
 
     float output = pid.compute(0.0f, 1.0f);
-    TEST_ASSERT_TRUE(output >= 0.0f);
-    TEST_ASSERT_TRUE(output <= 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, output);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, BresenhamPID::getHeaterDuty());
+    pid.setRawHeaterPower(1.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pid.getOutput());
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().heater);
+    pid.setRawHeaterPower(-0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getOutput());
+    TEST_ASSERT_EQUAL_INT(0, runPowerWindow().heater);
+    pid.setRawCoolingPower(1.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pid.getCoolingOutput());
+    TEST_ASSERT_EQUAL_INT(BRESENHAM_CYCLES, runPowerWindow().cooling);
+    pid.setRawCoolingPower(-0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, pid.getCoolingOutput());
+    TEST_ASSERT_EQUAL_INT(0, runPowerWindow().cooling);
 }
 
 // --- Cooling ---
@@ -338,6 +355,8 @@ static float measuredHz(int64_t halfCycleUs) {
 void test_mains_frequency_is_measured_correctly(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.1f, 50.0f, measuredHz(10000));
     TEST_ASSERT_FLOAT_WITHIN(0.1f, 60.0f, measuredHz(8333));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 45.0f, measuredHz(ZC_HALF_CYCLE_US_MAX));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 65.0f, measuredHz(ZC_HALF_CYCLE_US_MIN));
 }
 
 void test_implausible_mains_frequency_uses_default(void) {
@@ -400,6 +419,51 @@ void test_reports_duty_in_use_and_mains_pulses(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, BresenhamPID::getHeaterDuty());
 }
 
+// --- State of the outputs ---
+void test_outputs_are_off_after_power_up(void) {
+    g_stubGpioLevel[PIN_SSR_GATE] = g_stubGpioLevel[PIN_COOLING_FAN_SSR] = 1;
+    BresenhamPID pid;
+    pid.init();
+    assertOutputsStayOff();
+}
+
+void test_reported_power_follows_the_last_command(void) {
+    BresenhamPID pid;
+    pid.setRawHeaterPower(0.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.5f, pid.getOutput());
+    pid.setRawCoolingPower(0.7f);
+    TEST_ASSERT_TRUE(pid.getOutput() == 0.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.7f, pid.getCoolingOutput());
+    pid.setRawHeaterPower(0.5f);
+    TEST_ASSERT_TRUE(pid.getCoolingOutput() == 0.0f);
+    pid.reset();
+    TEST_ASSERT_TRUE(pid.getOutput() == 0.0f);
+    pid.setRawCoolingPower(0.7f);
+    pid.reset();
+    TEST_ASSERT_TRUE(pid.getCoolingOutput() == 0.0f);
+}
+
+void test_a_run_is_not_influenced_by_the_previous_one(void) {
+    const PidGains gains = {1.0f, 0.1f, 10.0f};
+    BresenhamPID used = heatingPid(gains);
+    used.setFeedforward(0.3f);
+    for (int i = 0; i < 10; i++)
+        used.compute(100.0f + 9.0f * i, 1.0f);
+    used.reset();
+    BresenhamPID fresh = heatingPid(gains);
+    for (int i = 0; i < 3; i++) {
+        const float expected = fresh.compute(180.0f + i, 1.0f);
+        TEST_ASSERT_FLOAT_WITHIN(0.0001f, expected, used.compute(180.0f + i, 1.0f));
+    }
+}
+
+void test_heater_is_off_as_soon_as_the_fan_may_run(void) {
+    BresenhamPID pid = coolingPid(200.0f);
+    pid.setFeedforward(0.8f);
+    TEST_ASSERT_TRUE(pid.compute(200.0f + COOLING_DEADBAND_C - 0.05f, 1.0f) > 0.0f);
+    TEST_ASSERT_TRUE(pid.compute(200.0f + COOLING_DEADBAND_C + 0.05f, 1.0f) == 0.0f);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_integral_accumulation);
@@ -433,5 +497,9 @@ int main(void) {
     RUN_TEST(test_pulses_are_spread_evenly_in_full_cycles);
     RUN_TEST(test_every_power_level_is_exact_on_average);
     RUN_TEST(test_stop_ends_a_half_finished_mains_cycle);
+    RUN_TEST(test_outputs_are_off_after_power_up);
+    RUN_TEST(test_reported_power_follows_the_last_command);
+    RUN_TEST(test_a_run_is_not_influenced_by_the_previous_one);
+    RUN_TEST(test_heater_is_off_as_soon_as_the_fan_may_run);
     return UNITY_END();
 }

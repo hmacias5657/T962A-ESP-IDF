@@ -52,7 +52,7 @@ public:
 
 private:
     float _kp, _ki, _kd;
-    float _ckp, _cki, _ckd;
+    float _ckp;
     float _setpoint;
     float _integral;
     float _prevInput;

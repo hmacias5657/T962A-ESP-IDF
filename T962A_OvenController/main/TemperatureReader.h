@@ -11,7 +11,6 @@ public:
     void init(i2c_master_bus_handle_t bus);
     TemperatureData readSensors() override;
     void setCalibrationOffset(int sensor, float offset) override;
-    float getCalibrationOffset(int sensor) const;
     void resetFilters() override;
 
 private:

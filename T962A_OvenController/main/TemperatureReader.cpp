@@ -93,10 +93,6 @@ void TemperatureReader::setCalibrationOffset(int sensor, float offset) {
         _tc2Offset = offset;
 }
 
-float TemperatureReader::getCalibrationOffset(int sensor) const {
-    return (sensor == 0) ? _tc1Offset : _tc2Offset;
-}
-
 void TemperatureReader::resetFilters() {
     _filterInitialized = false;
 }

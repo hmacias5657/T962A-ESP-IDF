@@ -183,8 +183,10 @@ void test_zero_ramp_time(void) {
     r.rampTimeSec = 0;
     ProfileEngine pe;
     pe.loadRecipe(r);
-    // t=0: ramp stage but zero-length, should still return a valid setpoint
-    TEST_ASSERT_TRUE(pe.getSetpoint(0) >= 25.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 150.0f, pe.getSetpoint(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 165.0f, pe.getSetpoint(45));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.33f, pe.getRampRate(0));  // that of the soak stage
+    TEST_ASSERT_EQUAL_INT(STAGE_SOAK, pe.getStage(1));
 }
 
 void test_zero_reflow_time(void) {
@@ -192,9 +194,11 @@ void test_zero_reflow_time(void) {
     r.reflowTimeSec = 0;
     ProfileEngine pe;
     pe.loadRecipe(r);
-    // Should not crash, transition through stages
-    TEST_ASSERT_TRUE(pe.getSetpoint(0) >= 0.0f);
-    TEST_ASSERT_TRUE(pe.getSetpoint(300) >= 0.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 180.0f, pe.getSetpoint(150));
+    TEST_ASSERT_EQUAL_INT(STAGE_HOLD, pe.getStage(151));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 235.0f, pe.getSetpoint(151));
+    TEST_ASSERT_EQUAL_INT(STAGE_COMPLETE, pe.getStage(300));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, pe.getSetpoint(300));
 }
 
 // --- Cooldown continues while hot ---

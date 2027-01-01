@@ -1,95 +1,51 @@
-# T962A-ESP-IDF — Adaptive PID Reflow Oven (ESP-IDF)
+# T962A Reflow Oven Controller (ESP-IDF)
 
-> **⚠️ Beware, not tested with hardware yet.** This firmware compiles and the UI logic has been validated, but it has not been run on a real T962A oven.
+ESP32 firmware that replaces the controller of a T962A reflow oven. It follows a temperature profile with two thermocouples, measures how the oven behaves, and stops when something goes wrong.
 
-ESP32-based reflow oven controller for T962A conversions. Ported from Arduino PlatformIO to ESP-IDF v5.x native SDK.
-
-> **Repo**: [github.com/hmacias5657/T962A-ESP-IDF](https://github.com/hmacias5657/T962A-ESP-IDF)  
-> **Project root**: `T962A_OvenController/` (run `idf.py` commands from this directory)
-
-## Hardware
-
-- **MCU**: ESP32-WROOM-32 or WROOM-32U development board (dual-core, 240MHz)
-- **Display**: 128x64 GLCD KS0108 (8-bit parallel) via U8G2
-- **ADC**: ADS1015 12-bit I2C (2x K-type thermocouples using AD8495 amplifiers with cold junction compensation; set the board's offset in `Config.h`)
-- **Heater**: Zero-cross SSR with Bresenham PID (256 power steps, evenly spread full mains cycles)
-- **Cooling**: SSR for the oven fan; the system fan is wired to run continuously
-- **Input**: T962A 5-key membrane (F1-UP, F2-DOWN, F3-LEFT, F4-RIGHT, S-START)
-- **Safety**: Dedicated hardware E-STOP, over-temp, sensor fault, spatial delta
+> **⚠️ Not tested on hardware yet. Do not connect the heater to mains power.** The firmware is tested only on a computer, with a simulated oven and display. [Todo.md](Todo.md) lists the hardware checks that must come first.
 
 ## Features
 
-- Dual-core FreeRTOS: Core 0 (control ~2.13–2.56s), Core 1 (UI ~30ms)
-- Auto-detected line frequency at startup (50Hz or 60Hz) — eliminates hardcoded regional assumption
-- Bresenham PID power distribution with feedforward control — PID + feedforward from profile ramp rate, capped at 80%
-- 5 independent PID gain sets per recipe (both heater and cooling), with stage-based scheduling (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN)
-- **Per-profile adaptive fine-tuning (`AITuner`)**: optional, off by default. Judges each heating stage by overshoot, mean error and oscillation after it reached the setpoint, and adjusts the heater gains by 5–10% per run. Saved to the recipe when the run completes; a new calibration replaces them
-- Base gains computed with the SIMC rules from deadtime + per-zone heating rates during calibration test
-- EMA temperature filtering (alpha=0.15) on both thermocouples with filtered derivative in PID
-- ADS1015 12-bit external ADC with ±10°C per-sensor calibration (0.5°C steps)
-- 8-minute live temperature plot (280°C Y-axis, 128x64 GLCD)
-- Profile creation wizard (8 parameters: temps, timings, fine-tune enable toggle)
-- Bake/drying mode (25–270°C, 1–999 min)
-- °C/°F unit toggle (all temperatures auto-convert across running display, plot, recipe editor, bake setup, calibration info)
-- Calibration info screen (3-page viewer: PID gains, calibration rates/dead times, recipe temperature setpoints)
-- Calibration test with real-time temperature-vs-time graph (phase, zone, power, current/max rate)
-- Integral management: reset on zone transition, Ki suppression near peak
-- Cooldown: heater forced off during cooldown stage
-- NVS persistence: 10 recipes, per-zone gains, settings, calibration, sequence tracking
-- Post-build auto-versioning: `rename_firmware.py` runs automatically during `idf.py build`
-- Safety: over-temp (290°C), sensor fault (<5°C), spatial delta (>45°C), stuck heater, missing temperature rise, lost mains signal, watchdog, E-STOP
-- Buzzer patterns for transitions, completion, errors, E-STOP
+- **Reflow profiles** with ramp, soak, reflow, hold and cooldown. The profile waits if the oven cannot keep up. Up to 10 recipes can be created, edited, renamed and deleted on the display.
+- **Bake mode** at 25–270 °C for up to 999 minutes.
+- **Calibration test** that measures heating and cooling rates and delays, and sets the control gains and profile times of all recipes.
+- **Fine-tuning** (optional, off by default): adjusts the gains by a few percent after each completed run.
+- **Thermocouple offsets** of up to ±20 °C, set while watching the current reading.
+- **Live temperature graph** and readings in °C or °F.
+- **Mains frequency** of 50 or 60 Hz, detected at startup.
 
-## Project Structure
+### Safety checks
 
-```
-T962A_OvenController/
-├── CMakeLists.txt              # Top-level CMake (project OvenController)
-├── sdkconfig                   # idf.py menuconfig output (gitignored)
-├── sdkconfig.defaults          # Committed project settings (flash size, partitions, CPU, watchdog)
-├── partitions.csv              # Custom partition table (NVS + OTA)
-├── rename_firmware.py          # Post-build firmware versioning script
-├── CHANGELOG.md                # Release history
-├── AGENTS.md                   # Architecture guide for AI agents
-├── README.md                   # This file
-├── user_manual.md              # End-user operation guide
-├── main/
-│   ├── CMakeLists.txt          # Component registration
-│   ├── Config.h                # Pin mappings, constants, limits, firmware version
-│   ├── SharedData.h            # Structs, enums, recipes
-│   ├── main.cpp                # app_main(), the two tasks and the queues between them
-│   ├── OvenLink.h              # Messages between the control and UI tasks
-│   ├── OvenControl.h/.cpp      # Control task: runs, calibration and stops
-│   ├── OvenUi.h/.cpp           # UI task: menus and keys
-│   ├── Storage.h/.cpp          # Recipes, settings and calibration in flash
-│   ├── SafetyMonitor.h/.cpp    # Decides when everything must stop
-│   ├── BresenhamPID.h/.cpp     # ZC ISR, dual Bresenham, PID with feedforward + filtered derivative
-│   ├── TemperatureReader.h/.cpp# ADS1015 I2C reads, EMA filter, calibration offsets
-│   ├── ProfileEngine.h/.cpp    # 5-stage linear interpolation + ramp rate for feedforward
-│   ├── RecipeRecord.h/.cpp     # Stored recipe format with version and checksum, range checks
-│   ├── RecipeCalibration.h/.cpp # Applies a calibration to the recipes
-│   ├── RecipeList.h/.cpp       # Rename, delete and name recipes
-│   ├── TempHistory.h           # Latest temperatures for the graph
-│   ├── CalibrationTest.h/.cpp  # Measures heating and cooling rates per temperature band
-│   ├── AITuner.h/.cpp          # Stage-based gain scheduling, ZoneMetrics, per-zone fine-tuning
-│   ├── DisplayRenderer.h/.cpp  # KS0108 U8G2 menu machine + plot (8-field recipe editor)
-│   ├── ButtonDebouncer.h/.cpp  # 50ms debounce, 6 keys
-│   ├── Buzzer.h/.cpp           # 6 buzzer patterns
-│   └── ADS1015_Driver.h/.cpp   # Direct I2C ADS1015 (no Adafruit)
-├── test/                       # Tests that run on a computer, with a simulated oven and display
-└── components/
-    └── u8g2/                   # U8G2 v2.36.19 display library + ESP-IDF GPIO callbacks
-```
+The oven stops, and stays off until the user acknowledges it, in these cases:
 
-## Getting Started
+- E-STOP button
+- either sensor above 290 °C
+- a sensor fault, or sensors that differ by more than 45 °C
+- the temperature rises although the heater is off
+- the temperature does not rise at full power, or the oven is too slow for the profile
+- the mains signal is lost
+- the firmware crashed or stopped responding
 
-### Prerequisites
-- ESP-IDF v5.2.x, 5.2.2 or later (install via VSCode extension or `git clone`). CI uses 5.2.2.
-- ESP32 module with at least 4 MB of flash
-- ESP32 target
+These checks are software. The E-STOP button does not cut the power itself, and software cannot switch off a failed heater relay. Use an independent thermal cutoff and a way to disconnect mains power.
 
-### Build & Flash
-All commands run from the `T962A_OvenController/` directory:
+## Hardware
+
+| Part | Type |
+|---|---|
+| Controller | ESP32-WROOM-32 or WROOM-32U development board with at least 4 MB of flash |
+| Display | KS0108 graphic LCD, 128×64, 8-bit parallel |
+| Thermocouples | 2 × type K with AD8495 amplifier boards |
+| A/D converter | ADS1015 (I2C) |
+| Heater and oven fan | One solid-state relay (SSR) each |
+| Mains signal | Zero-crossing detector |
+| Keys | T962A membrane keypad (F1–F4, S) and an E-STOP button |
+
+The [user manual](T962A_OvenController/user_manual.md) has the wiring table. It also explains how to measure the offset of the AD8495 boards, which **must** match `TC_AMP_OFFSET_V` in `Config.h`.
+
+## Build and flash
+
+You need ESP-IDF 5.2.x, version 5.2.2 or later. CI uses 5.2.2.
+
 ```bash
 cd T962A_OvenController
 idf.py set-target esp32
@@ -97,57 +53,67 @@ idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-Project settings come from `sdkconfig.defaults`. An existing local `sdkconfig` takes precedence over it, so after pulling a change to the defaults run `idf.py set-target esp32` again. This regenerates `sdkconfig`, keeps the previous one as `sdkconfig.old`, and clears the build directory.
+The project settings are in `sdkconfig.defaults`. A local `sdkconfig` takes precedence, so run `idf.py set-target esp32` again after the defaults change. This also clears the build directory.
 
-### Tests
+Each build also creates `OvenController_v<version>.bin` and a copy with the build time in its name. The version is set in `main/Config.h`.
+
+## Tests
+
 The tests need only CMake and a C++ compiler. They run the whole firmware except `main.cpp` with a simulated oven, keys, display and flash memory:
+
 ```bash
 cd T962A_OvenController/test
 cmake -B build && cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure --parallel 4
 ```
 
-### Firmware Versioning (Auto Post-Build)
-The `rename_firmware.py` script runs **automatically** during `idf.py build`, whenever a new firmware binary is generated. It reads the version from `Config.h` and creates:
-- `OvenController_v1.11.0_20260603_120000.bin` — unique timestamped archive
-- `OvenController_v1.11.0.bin` — latest version shortcut
+CI builds the firmware, runs the tests, and checks the code with `clang-format` and `clang-tidy`.
 
-### First Run
-1. Flash firmware to ESP32
-2. Connect GLCD, ADS1015, SSR and buttons as described under "Wiring" in `user_manual.md`
-3. Power on — splash screen appears with version and line frequency
-4. Use **F1 (UP) / F2 (DOWN)** to navigate the menu, **S (SELECT)** to enter
-5. Create or select a reflow recipe via menu
-6. Press **S** to begin reflow cycle
-7. Toggle between running display and live plot with **F3 (LEFT) / F4 (RIGHT)**
+## How it works
 
-## Configuration
+Two tasks run on separate cores and exchange only messages (`OvenLink.h`):
 
-Edit `main/Config.h` for pin mappings and constants. Key NVS settings autoload:
-- Calibration offsets (TC1/TC2)
-- °C/°F preference
-- Max bake duration
-- Up to 10 saved recipes with per-zone PID gains
+- **Control task** (`OvenControl`): reads and checks the temperatures about five times a second, follows the profile, and sets the heater and fan power every 2.1 s (60 Hz) or 2.6 s (50 Hz).
+- **UI task** (`OvenUi`): keys, menus, display and buzzer. It also owns the recipes and settings.
 
-## Versioning
+An interrupt at each zero crossing switches the outputs in full mains cycles, spread evenly. The E-STOP key blocks the outputs directly, without waiting for the control task.
 
-Firmware version is defined in `main/Config.h`:
-```c
-#define FIRMWARE_VERSION_MAJOR 1
-#define FIRMWARE_VERSION_MINOR 11
-#define FIRMWARE_VERSION_PATCH 0
 ```
-The `rename_firmware.py` script runs automatically during `idf.py build`, whenever a new firmware binary is generated.
+T962A_OvenController/
+├── user_manual.md              # Wiring, operation and troubleshooting
+├── CHANGELOG.md
+├── sdkconfig.defaults          # Project settings
+├── partitions.csv              # Flash layout
+├── rename_firmware.py          # Adds the version to the firmware file name
+├── main/
+│   ├── main.cpp                # Startup, the two tasks and the queues between them
+│   ├── Config.h                # Pins, limits and constants
+│   ├── SharedData.h            # Common data types
+│   ├── OvenLink.h              # Messages between the tasks
+│   ├── OvenControl.*           # Runs, calibration and stops
+│   ├── SafetyMonitor.*         # Decides when everything must stop
+│   ├── ProfileEngine.*         # Setpoint, stages and profile clock
+│   ├── BresenhamPID.*          # Controller, output pulses and stop latch
+│   ├── TemperatureReader.*     # Scaling, filtering and faults
+│   ├── ADS1015_Driver.*        # A/D converter
+│   ├── CalibrationTest.*       # Measures the oven
+│   ├── AITuner.*               # Gains from a calibration, fine-tuning
+│   ├── RecipeCalibration.*     # Applies a calibration to the recipes
+│   ├── OvenUi.*                # Menus and keys
+│   ├── DisplayRenderer.*       # Screens
+│   ├── TempHistory.h           # Data for the graph
+│   ├── ButtonDebouncer.*, Buzzer.*
+│   ├── RecipeList.*            # Create, rename and delete
+│   ├── RecipeRecord.*          # Stored format with checksum
+│   └── Storage.*               # Flash memory
+├── test/                       # Tests and simulations
+└── components/u8g2/            # Display library U8g2 2.36.19, with an ESP32 pin driver
+```
 
-## Porting Notes
+## Background
 
-This is a from-scratch port of my PlatformIO ESP32 reflow controller to ESP-IDF. All Arduino dependencies replaced:
-- `Adafruit_ADS1X15` → custom `ADS1015_Driver` via `i2c_master`
-- `U8G2` Arduino constructor → ESP-IDF pin setup via `u8x8_SetPin` (KS0108 parallel byte function)
-- `Preferences` → `nvs_flash` direct API
-- `Arduino.h` → native ESP-IDF headers
+This is a rewrite of an earlier Arduino (PlatformIO) controller for ESP-IDF, without Arduino libraries. [PLAN.md](PLAN.md) explains the current improvements.
 
-## License
+## Licence
 
-Source available at [github.com/hmacias5657/T962A-ESP-IDF](https://github.com/hmacias5657/T962A-ESP-IDF). No license specified.
-
+No licence has been chosen yet.

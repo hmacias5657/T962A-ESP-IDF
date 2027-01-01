@@ -2,8 +2,6 @@
 #include "Config.h"
 #include <cmath>
 
-AITuner::AITuner() : _heatDeadTimeSec(0.0f), _coolDeadTimeSec(0.0f) {}
-
 int AITuner::selectZone(ReflowStage stage) const {
     switch (stage) {
         case STAGE_PREHEAT:
@@ -18,14 +16,6 @@ int AITuner::selectZone(ReflowStage stage) const {
         default:
             return 4;
     }
-}
-
-PidGains AITuner::scheduleHeaterGains(const PidGains* zoneGains, int zone) const {
-    return zoneGains[zone];
-}
-
-PidGains AITuner::scheduleCoolingGains(const PidGains* zoneGains, int zone) const {
-    return zoneGains[zone];
 }
 
 static void clampGains(PidGains& g) {
@@ -76,20 +66,6 @@ float AITuner::feedforward(const CalibData& calib, float rampRate, float temp) {
         return 0.0f;
     return fminf(rampRate / rate, 1.0f) * FF_CAP_PCT;
 }
-
-void AITuner::setDeadTime(float heatDeadTimeSec, float coolDeadTimeSec) {
-    _heatDeadTimeSec = heatDeadTimeSec;
-    _coolDeadTimeSec = coolDeadTimeSec;
-}
-
-float AITuner::getHeatDeadTime() const {
-    return _heatDeadTimeSec;
-}
-float AITuner::getCoolDeadTime() const {
-    return _coolDeadTimeSec;
-}
-
-void AITuner::reset() {}
 
 void AITuner::resetMetrics(ZoneMetrics& m) const {
     m = ZoneMetrics();

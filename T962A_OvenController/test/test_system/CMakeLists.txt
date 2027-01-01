@@ -1,7 +1,6 @@
 # The complete firmware except main.cpp, with a simulated oven, keys, display and flash
 set(MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../../main)
-add_executable(test_system
-    test_system.cpp
+add_library(firmware OBJECT
     ${MAIN}/AITuner.cpp
     ${MAIN}/BresenhamPID.cpp
     ${MAIN}/ButtonDebouncer.cpp
@@ -17,8 +16,14 @@ add_executable(test_system
     ${MAIN}/SafetyMonitor.cpp
     ${MAIN}/Storage.cpp
 )
-target_link_libraries(test_system unity u8g2)
-# Lets the test read the texts on the screen
-target_compile_definitions(test_system PRIVATE u8g2_DrawStr=recordedDrawStr)
-target_compile_options(test_system PRIVATE -O2)
-add_test(NAME test_system COMMAND test_system)
+target_link_libraries(firmware PUBLIC unity u8g2)
+# Lets the tests read the texts on the screen
+target_compile_definitions(firmware PUBLIC u8g2_DrawStr=recordedDrawStr)
+target_compile_options(firmware PRIVATE -O2)
+
+foreach(name test_system test_control)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} firmware)
+    target_compile_options(${name} PRIVATE -O2)
+    add_test(NAME ${name} COMMAND ${name})
+endforeach()

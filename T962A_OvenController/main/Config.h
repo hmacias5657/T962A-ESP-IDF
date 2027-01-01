@@ -49,7 +49,6 @@
 // Bresenham PID
 #define BRESENHAM_CYCLES 256
 #define ZC_HALF_CYCLE_US_DEFAULT 10000
-#define PID_INTERVAL_MS_DEFAULT 2125
 #define ZC_MEASURE_SAMPLES 20
 // Accepted half-cycle range: 45 to 65 Hz
 #define ZC_HALF_CYCLE_US_MIN 7692
@@ -85,13 +84,11 @@
 #define MAX_SETPOINT_C 270.0f
 #define SENSOR_FAULT_C 5.0f
 #define SPATIAL_DELTA_C 45.0f
-#define MAX_BOARD_TEMP_C 85.0f
 
 // Display
 #define DISPLAY_WIDTH 128
 #define DISPLAY_HEIGHT 64
 #define PLOT_Y_MAX 280
-#define PLOT_DURATION_SECS 480
 
 // Active cooling starts this far above the setpoint. The gap keeps heater and fan from alternating.
 #define COOLING_DEADBAND_C 5.0f

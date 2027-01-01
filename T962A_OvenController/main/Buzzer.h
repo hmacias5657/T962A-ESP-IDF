@@ -2,14 +2,7 @@
 
 #include <stdint.h>
 
-enum BuzzerPattern : uint8_t {
-    BUZZER_NONE = 0,
-    BUZZER_STAGE_CHANGE,
-    BUZZER_CYCLE_COMPLETE,
-    BUZZER_ERROR,
-    BUZZER_ESTOP_ALARM,
-    BUZZER_BUTTON_CLICK
-};
+enum BuzzerPattern : uint8_t { BUZZER_NONE = 0, BUZZER_CYCLE_COMPLETE, BUZZER_ESTOP_ALARM };
 
 class Buzzer {
 public:
@@ -21,9 +14,8 @@ public:
     bool isPlaying() const;
 
 private:
-    // play() may be called by either task, update() by the UI task
-    volatile BuzzerPattern _activePattern;
-    volatile uint32_t _patternStart;
+    BuzzerPattern _activePattern;
+    uint32_t _patternStart;
     uint32_t getMillis() const;
     void setOutput(bool on);
 };

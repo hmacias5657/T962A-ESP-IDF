@@ -11,8 +11,6 @@ void Buzzer::init() {
 }
 
 void Buzzer::play(BuzzerPattern pattern) {
-    _activePattern =
-        BUZZER_NONE; // so that update() never combines the old start with the new pattern
     _patternStart = getMillis();
     _activePattern = pattern;
 }
@@ -21,23 +19,10 @@ void Buzzer::update() {
     // Time of each beep and pause, and total length. 0 = until stop() is called.
     uint32_t beepMs = 0;
     uint32_t lengthMs = 0;
-    const BuzzerPattern pattern = _activePattern;
-    switch (pattern) {
-        case BUZZER_BUTTON_CLICK:
-            beepMs = 50;
-            lengthMs = 50;
-            break;
-        case BUZZER_STAGE_CHANGE:
-            beepMs = 200;
-            lengthMs = 200;
-            break;
+    switch (_activePattern) {
         case BUZZER_CYCLE_COMPLETE:
             beepMs = 200;
             lengthMs = 2000;
-            break;
-        case BUZZER_ERROR:
-            beepMs = 300;
-            lengthMs = 3000;
             break;
         case BUZZER_ESTOP_ALARM:
             beepMs = 100;
@@ -49,8 +34,7 @@ void Buzzer::update() {
     const uint32_t elapsed = getMillis() - _patternStart;
     if (lengthMs != 0 && elapsed >= lengthMs) {
         setOutput(false);
-        if (_activePattern == pattern)
-            _activePattern = BUZZER_NONE;
+        _activePattern = BUZZER_NONE;
         return;
     }
     setOutput((elapsed / beepMs) % 2 == 0);

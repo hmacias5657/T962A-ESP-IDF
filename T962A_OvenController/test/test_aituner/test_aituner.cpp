@@ -40,43 +40,6 @@ void test_selectZone_complete(void) {
     TEST_ASSERT_EQUAL_INT(4, tuner.selectZone(STAGE_COMPLETE));
 }
 
-// --- Gain scheduling ---
-void test_scheduleHeaterGains(void) {
-    AITuner tuner;
-    PidGains zoneGains[5] = {
-        {1.0f, 0.1f, 0.05f},
-        {2.0f, 0.2f, 0.10f},
-        {3.0f, 0.3f, 0.15f},
-        {4.0f, 0.4f, 0.20f},
-        {5.0f, 0.5f, 0.25f}
-    };
-    PidGains result = tuner.scheduleHeaterGains(zoneGains, 2);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 3.0f, result.kp);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.3f, result.ki);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.15f, result.kd);
-}
-
-void test_scheduleCoolingGains(void) {
-    AITuner tuner;
-    PidGains zoneGains[5] = {
-        {1.0f, 0.1f, 0.05f},
-        {2.0f, 0.2f, 0.10f},
-        {3.0f, 0.3f, 0.15f},
-        {4.0f, 0.4f, 0.20f},
-        {5.0f, 0.5f, 0.25f}
-    };
-    PidGains result = tuner.scheduleCoolingGains(zoneGains, 3);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 4.0f, result.kp);
-}
-
-// --- Dead time ---
-void test_deadTime_getSet(void) {
-    AITuner tuner;
-    tuner.setDeadTime(1.5f, 2.5f);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.5f, tuner.getHeatDeadTime());
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.5f, tuner.getCoolDeadTime());
-}
-
 // --- Metrics: how well a stage followed its setpoint ---
 static ZoneMetrics measure(const float* temps, const float* setpoints, int n) {
     AITuner tuner;
@@ -134,7 +97,21 @@ void test_noise_is_not_an_oscillation(void) {
         swing[i] = i % 2 ? 202.0f : 198.0f;
     }
     TEST_ASSERT_EQUAL_INT(0, measure(noise, sp, 8).crossings);
-    TEST_ASSERT_EQUAL_INT(7, measure(swing, sp, 8).crossings);
+    const ZoneMetrics m = measure(swing, sp, 8);
+    TEST_ASSERT_EQUAL_INT(7, m.crossings);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -2.0f, m.errorMin);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.0f, m.errorMax);
+}
+
+void test_constant_error_is_not_a_swing(void) {
+    float sp[4], temps[4];
+    for (int i = 0; i < 4; i++) {
+        sp[i] = 200.0f;
+        temps[i] = 198.5f;
+    }
+    const ZoneMetrics m = measure(temps, sp, 4);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -1.5f, m.errorMin);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -1.5f, m.errorMax);
 }
 
 // --- Fine-tuning ---
@@ -167,6 +144,17 @@ void test_fineTune_rules(void) {
     m.crossings = 5;  // an oscillation also has a large mean error, but needs less gain
     m.errorMin = -4.0f;
     assertTuned(m, 4.75f, 1.0f, 2.2f);
+    m = settledMetrics();
+    m.crossings = 5;  // small swing
+    assertTuned(m, 5.0f, 1.0f, 2.0f);
+    m.crossings = 2;  // large, but not repeated
+    m.errorMin = -4.0f;
+    assertTuned(m, 5.0f, 1.0f, 2.0f);
+    m = settledMetrics();
+    m.settledCount = 1;  // one sample is enough
+    m.errorAbsSum = 0.5f;
+    m.maxOvershoot = 5.0f;
+    assertTuned(m, 4.75f, 1.0f, 2.1f);
 }
 
 void test_fineTune_clamps(void) {
@@ -189,6 +177,10 @@ void test_rate_lookup_uses_temperature_and_nearest_band(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.5f, rateForTemp(rates, 120.0f));  // not measured: cooler band
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, rateForTemp(rates, 180.0f));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, rateForTemp(rates, 260.0f));
+    const float hot[PID_ZONES] = {0.0f, 0.0f, 0.0f, 0.0f, 0.05f};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.05f, rateForTemp(hot, 60.0f));  // only a hotter band
+    const float cold[PID_ZONES] = {0.05f, 0.0f, 0.0f, 0.0f, 0.0f};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.05f, rateForTemp(cold, 260.0f));
     const float none[PID_ZONES] = {};
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, rateForTemp(none, 100.0f));
 }
@@ -208,6 +200,8 @@ void test_stage_gains_use_rate_at_stage_temperature(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.heaterGains[1].kp);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, r.heaterGains[2].kp);  // 50 / (0.5 * 10)
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.coolingGains[3].kp);  // 50 / (2.0 * 5): own dead time
+    for (int z = 0; z < PID_ZONES; z++)
+        TEST_ASSERT_TRUE(r.coolingGains[z].ki == 0.0f && r.coolingGains[z].kd == 0.0f);
 }
 
 void test_incomplete_calibration_keeps_defaults(void) {
@@ -218,6 +212,15 @@ void test_incomplete_calibration_keeps_defaults(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, DEFAULT_KP, r.heaterGains[0].kp);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, DEFAULT_COOLING_KP, r.coolingGains[0].kp);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, AITuner::feedforward(none, 1.0f, 100.0f));
+    // Rates without dead times
+    CalibData rates = testCalib();
+    rates.coolDeadTimeMs = 0;  // uses that of heating
+    AITuner::applyCalibration(r, rates);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, r.coolingGains[0].kp);  // 50 / (1.0 * 10)
+    rates.heatDeadTimeMs = 0;
+    rates.heatRate[2] = 0.5f;
+    AITuner::applyCalibration(r, rates);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, r.heaterGains[0].kp);  // 50 / (0.5 * 10)
 }
 
 void test_feedforward_uses_rate_at_current_temperature(void) {
@@ -225,6 +228,7 @@ void test_feedforward_uses_rate_at_current_temperature(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.6f, AITuner::feedforward(testCalib(), 0.75f, 180.0f));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, FF_CAP_PCT, AITuner::feedforward(testCalib(), 3.0f, 180.0f));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, AITuner::feedforward(testCalib(), -1.0f, 180.0f));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.04f, AITuner::feedforward(testCalib(), 0.05f, 180.0f));
 }
 
 // --- Gains from calibration, in percent of full power ---
@@ -247,9 +251,6 @@ int main(void) {
     RUN_TEST(test_selectZone_cooldown);
     RUN_TEST(test_selectZone_idle);
     RUN_TEST(test_selectZone_complete);
-    RUN_TEST(test_scheduleHeaterGains);
-    RUN_TEST(test_scheduleCoolingGains);
-    RUN_TEST(test_deadTime_getSet);
     RUN_TEST(test_fineTune_clamps);
     RUN_TEST(test_gains_from_step_response);
     RUN_TEST(test_ramp_is_not_an_overshoot);
@@ -257,6 +258,7 @@ int main(void) {
     RUN_TEST(test_heat_up_before_reaching_setpoint_is_ignored);
     RUN_TEST(test_stage_that_never_settles_changes_nothing);
     RUN_TEST(test_noise_is_not_an_oscillation);
+    RUN_TEST(test_constant_error_is_not_a_swing);
     RUN_TEST(test_fineTune_rules);
     RUN_TEST(test_rate_lookup_uses_temperature_and_nearest_band);
     RUN_TEST(test_stage_gains_use_rate_at_stage_temperature);

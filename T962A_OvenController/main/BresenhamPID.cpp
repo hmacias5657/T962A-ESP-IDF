@@ -36,8 +36,6 @@ BresenhamPID::BresenhamPID()
       _ki(0.0f),
       _kd(0.0f),
       _ckp(0.0f),
-      _cki(0.0f),
-      _ckd(0.0f),
       _setpoint(0.0f),
       _integral(0.0f),
       _prevInput(0.0f),
@@ -70,7 +68,7 @@ void BresenhamPID::init() {
     };
     gpio_config(&zc_io);
     gpio_install_isr_service(0);
-    gpio_isr_handler_add(PIN_ZC_INTERRUPT, handleZeroCrossing, NULL);
+    gpio_isr_handler_add(PIN_ZC_INTERRUPT, handleZeroCrossing, nullptr);
 }
 
 void BresenhamPID::setGains(const PidGains& gains) {
@@ -80,9 +78,7 @@ void BresenhamPID::setGains(const PidGains& gains) {
 }
 
 void BresenhamPID::setCoolingGains(const PidGains& gains) {
-    _ckp = gains.kp;
-    _cki = gains.ki;
-    _ckd = gains.kd;
+    _ckp = gains.kp; // proportional only, see compute()
 }
 
 void BresenhamPID::setSetpoint(float setpoint) {

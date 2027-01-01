@@ -36,7 +36,6 @@ public:
     void setUseFahrenheit(bool useF) {
         _useFahrenheit = useF;
     }
-    void clear();
 
 private:
     float toDisplayUnit(float tempC) const;

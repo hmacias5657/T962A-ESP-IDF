@@ -16,6 +16,7 @@ struct FakeAds {
     bool failConversionRead;
     int spikeCounts;  // returned once, instead of the next conversion; 0 = none
     bool addFails;
+    i2c_device_config_t device;
 };
 static FakeAds g_ads;
 
@@ -27,10 +28,11 @@ static bool transferFails() {
     return true;
 }
 
-esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t, const i2c_device_config_t*,
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t, const i2c_device_config_t* cfg,
                                     i2c_master_dev_handle_t* dev) {
     if (g_ads.addFails)
         return ESP_FAIL;
+    g_ads.device = *cfg;
     *dev = &g_ads;
     return ESP_OK;
 }
@@ -97,6 +99,8 @@ void tearDown(void) {}
 void test_each_channel_reads_its_own_input(void) {
     ADS1015_Driver ads;
     TEST_ASSERT_TRUE(ads.init(&g_bus));
+    TEST_ASSERT_EQUAL_HEX(0x48, g_ads.device.device_address);  // ADDR pin to GND
+    TEST_ASSERT_TRUE(g_ads.device.scl_speed_hz > 0 && g_ads.device.scl_speed_hz <= 400000);
     for (int ch = 0; ch < 4; ch++)
         g_ads.input[ch] = (int16_t)(100 * (ch + 1));
     for (int ch = 0; ch < 4; ch++) {
@@ -184,6 +188,54 @@ void test_single_transfer_error_is_retried(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 100.0f, d.avg);
 }
 
+void test_three_attempts_are_made(void) {
+    for (int failures = 2; failures <= 3; failures++) {
+        TemperatureReader reader;
+        reader.init(&g_bus);
+        setTemperatures(100.0f, 100.0f);
+        g_ads.failNext = failures;
+        TEST_ASSERT_EQUAL(failures == 3, reader.readSensors().fault);
+    }
+}
+
+void test_noise_is_filtered_but_the_limit_is_not(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    setTemperatures(100.0f, 100.0f);
+    reader.readSensors();
+    setTemperatures(120.0f, 130.0f);
+    TemperatureData d = reader.readSensors();
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 103.0f, d.tc1);  // 15% of the step
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 104.5f, d.tc2);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 130.0f, d.maxTemp);
+    for (int i = 0; i < 40; i++)
+        d = reader.readSensors();
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 120.0f, d.tc1);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 130.0f, d.tc2);
+    setTemperatures(60.0f, 60.0f);
+    reader.resetFilters();
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 60.0f, reader.readSensors().avg);
+}
+
+void test_offsets_apply_to_every_value(void) {
+    TemperatureReader reader;
+    reader.init(&g_bus);
+    reader.setCalibrationOffset(0, 3.0f);
+    reader.setCalibrationOffset(1, -4.0f);
+    setTemperatures(100.0f, 100.0f);
+    // The second reading fails and repeats the first one
+    for (int failing = 0; failing < 2; failing++) {
+        g_ads.failNext = failing ? -1 : 0;
+        TemperatureData d = reader.readSensors();
+        TEST_ASSERT_EQUAL(failing == 1, d.fault);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, 103.0f, d.tc1);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, 96.0f, d.tc2);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, 99.5f, d.avg);
+        TEST_ASSERT_FLOAT_WITHIN(0.1f, 7.0f, d.delta);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, 103.0f, d.maxTemp);
+    }
+}
+
 void test_lost_converter_is_a_fault_and_keeps_last_reading(void) {
     TemperatureReader reader;
     reader.init(&g_bus);
@@ -200,6 +252,7 @@ void test_lost_converter_is_a_fault_and_keeps_last_reading(void) {
 
 void test_failed_init_is_a_fault(void) {
     g_ads.addFails = true;
+    TEST_ASSERT_FALSE(ADS1015_Driver().init(&g_bus));
     TemperatureReader reader;
     reader.init(&g_bus);
     setTemperatures(100.0f, 100.0f);
@@ -393,6 +446,30 @@ void test_stuck_heater_is_detected_when_idle_and_held_until_cooling(void) {
     TEST_ASSERT_TRUE(m.canAcknowledge());
 }
 
+void test_stuck_heater_is_seen_by_either_sensor(void) {
+    SafetyMonitor first, second;
+    float a = 25.0f, b = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK, simulate(first, a, b, 1.0f, 0.0f, 0.0f, false, 200.0f));
+    a = b = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK,
+                          simulate(second, a, b, 0.0f, 1.0f, 0.0f, false, 200.0f));
+}
+
+void test_stuck_heater_release_counts_from_the_highest_temperature(void) {
+    SafetyMonitor m;
+    float t1 = 25.0f, t2 = 25.0f;
+    simulate(m, t1, t2, 1.0f, 1.0f, 0.0f, false, 200.0f);
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK, check(m, sampleAt(t1 + 20.0f), false));
+    TEST_ASSERT_EQUAL_INT(STOP_HEATER_STUCK, check(m, sampleAt(t1 + 16.0f), false));
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, check(m, sampleAt(t1 + 14.0f), false));
+}
+
+void test_low_heater_power_is_not_a_stuck_heater(void) {
+    SafetyMonitor m;
+    float t1 = 25.0f, t2 = 25.0f;
+    TEST_ASSERT_EQUAL_INT(STOP_NONE, simulate(m, t1, t2, 0.5f, 0.5f, 0.05f, true, 200.0f));
+}
+
 void test_stored_heat_after_switching_off_is_not_a_stuck_heater(void) {
     SafetyMonitor m;
     float t1 = 150.0f, t2 = 150.0f;
@@ -428,6 +505,14 @@ void test_one_detached_sensor_stops(void) {
     TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING, simulate(first, a, b, 0.0f, 0.5f, 1.0f, true, 70.0f));
     a = b = 25.0f;
     TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING, simulate(second, a, b, 0.5f, 0.0f, 1.0f, true, 70.0f));
+    // The sensors also differ from each other
+    for (int i = 0; i < 2; i++) {
+        SafetyMonitor m;
+        a = i ? 80.0f : 30.0f;
+        b = i ? 30.0f : 80.0f;
+        TEST_ASSERT_EQUAL_INT(STOP_NO_HEATING,
+                              simulate(m, a, b, i ? 0.0f : 0.5f, i ? 0.5f : 0.0f, 1.0f, true, 70.0f));
+    }
 }
 
 void test_sensor_that_falls_off_a_hot_oven_stops(void) {
@@ -478,6 +563,12 @@ int main(void) {
     RUN_TEST(test_lost_mains_signal_stops_run_within_a_second);
     RUN_TEST(test_no_start_without_mains_signal);
     RUN_TEST(test_stuck_heater_is_detected_when_idle_and_held_until_cooling);
+    RUN_TEST(test_three_attempts_are_made);
+    RUN_TEST(test_noise_is_filtered_but_the_limit_is_not);
+    RUN_TEST(test_offsets_apply_to_every_value);
+    RUN_TEST(test_stuck_heater_is_seen_by_either_sensor);
+    RUN_TEST(test_stuck_heater_release_counts_from_the_highest_temperature);
+    RUN_TEST(test_low_heater_power_is_not_a_stuck_heater);
     RUN_TEST(test_stored_heat_after_switching_off_is_not_a_stuck_heater);
     RUN_TEST(test_slow_warming_when_idle_is_not_a_stuck_heater);
     RUN_TEST(test_commanded_heating_is_not_a_stuck_heater);

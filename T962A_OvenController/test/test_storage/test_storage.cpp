@@ -22,7 +22,7 @@ static ReflowRecipe sample(void) {
     r.tuneSeq = 7;
     for (int z = 0; z < PID_ZONES; z++) {
         r.heaterGains[z] = {4.0f + z, 0.03f + 0.01f * z, 40.0f + z};
-        r.coolingGains[z] = {5.0f + z, 0.0f, 0.0f};
+        r.coolingGains[z] = {5.0f + z, 0.01f + 0.01f * z, 1.0f + z};
     }
     return r;
 }
@@ -45,7 +45,16 @@ void test_recipe_survives_saving(void) {
         TEST_ASSERT_TRUE(out.heaterGains[z].ki == in.heaterGains[z].ki);
         TEST_ASSERT_TRUE(out.heaterGains[z].kd == in.heaterGains[z].kd);
         TEST_ASSERT_TRUE(out.coolingGains[z].kp == in.coolingGains[z].kp);
+        TEST_ASSERT_TRUE(out.coolingGains[z].ki == in.coolingGains[z].ki);
+        TEST_ASSERT_TRUE(out.coolingGains[z].kd == in.coolingGains[z].kd);
     }
+    in.fineTuneEnabled = false;
+    strcpy(in.name, "~A name of 23 characters");
+    in.name[MAX_RECIPE_NAME_LEN - 1] = 0;
+    encodeRecipe(in, rec);
+    TEST_ASSERT_TRUE(decodeRecipe(rec, sizeof(rec), out));
+    TEST_ASSERT_FALSE(out.fineTuneEnabled);
+    TEST_ASSERT_EQUAL_STRING(in.name, out.name);
 }
 
 void test_any_damaged_byte_is_detected(void) {
@@ -67,6 +76,11 @@ void test_any_damaged_byte_is_detected(void) {
 void test_record_layout_is_fixed(void) {
     TEST_ASSERT_EQUAL_INT(1, RECIPE_RECORD_VERSION);
     TEST_ASSERT_EQUAL_INT(1 + 24 + 12 + 8 + 1 + 4 + 120 + 4, sizeof(RecipeRecord));
+    // Checksum and content of a known record, calculated separately (CRC-32, as in zlib)
+    RecipeRecord rec;
+    memset(&rec, 0xFF, sizeof(rec));
+    encodeRecipe(sample(), rec);
+    TEST_ASSERT_EQUAL_HEX32(0x1148F5C4, rec.crc);
 }
 
 void test_valid_record_with_impossible_values_is_corrected(void) {
@@ -110,6 +124,10 @@ void test_settings_are_limited(void) {
     sanitizeSettings(s);
     TEST_ASSERT_TRUE(s.tc1Offset == 0.0f && s.tc2Offset == 0.0f);
     TEST_ASSERT_EQUAL_INT(MIN_BAKE_LIMIT_MIN, s.maxBakeMin);
+    s = {false, MAX_TC_OFFSET_C, MAX_TC_OFFSET_C + 0.5f, 60};
+    sanitizeSettings(s);
+    TEST_ASSERT_TRUE(s.tc1Offset == MAX_TC_OFFSET_C && s.tc2Offset == 0.0f);
+    TEST_ASSERT_EQUAL_INT(60, s.maxBakeMin);
     s = {false, 1.5f, -2.5f, 60000};
     sanitizeSettings(s);
     TEST_ASSERT_TRUE(s.tc1Offset == 1.5f && s.tc2Offset == -2.5f);
@@ -129,6 +147,17 @@ void test_history_keeps_the_latest_values(void) {
     TEST_ASSERT_EQUAL_INT(0, h.count());
 }
 
+void test_gains_at_their_limits_are_kept(void) {
+    ReflowRecipe r = sample();
+    r.heaterGains[0] = {FINE_TUNE_KP_MAX, FINE_TUNE_KI_MAX, FINE_TUNE_KD_MAX};
+    r.heaterGains[1] = {FINE_TUNE_KP_MIN, FINE_TUNE_KI_MIN, FINE_TUNE_KD_MIN};
+    r.coolingGains[0] = {0.0f, 0.0f, 0.0f};  // fan not used
+    sanitizeRecipe(r);
+    TEST_ASSERT_TRUE(r.heaterGains[0].kp == FINE_TUNE_KP_MAX);
+    TEST_ASSERT_TRUE(r.heaterGains[1].kp == FINE_TUNE_KP_MIN);
+    TEST_ASSERT_TRUE(r.coolingGains[0].kp == 0.0f);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_recipe_survives_saving);
@@ -138,5 +167,6 @@ int main(void) {
     RUN_TEST(test_name_is_always_usable);
     RUN_TEST(test_settings_are_limited);
     RUN_TEST(test_history_keeps_the_latest_values);
+    RUN_TEST(test_gains_at_their_limits_are_kept);
     return UNITY_END();
 }

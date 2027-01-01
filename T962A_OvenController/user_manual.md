@@ -2,17 +2,17 @@
 
 ## Overview
 
-The OvenController converts a T962A reflow oven into a programmable, closed-loop reflow soldering station with precise temperature control, live monitoring, and safety features.
+The OvenController replaces the controller of a T962A reflow oven. It runs programmable reflow profiles and bakes, shows the temperatures live, and stops when it finds a fault.
 
 ## Safety Warning and Known Issues
 
-> **Do not connect the heater to mains power with this firmware version.** It has not been tested on a real oven, and several safety problems remain. The E-STOP software has been corrected, but only tested on a computer.
+> **Do not connect the heater to mains power with this firmware version.** It has not been tested on a real oven, only on a computer with a simulated one, and the open points below remain.
 
 These problems are known in the current development version. v1.11.0 and earlier also have a serious E-STOP fault: the heater can switch back on after a stop. Fixes are tracked in `Todo.md` at the root of the repository.
 
 | Area | What happens now |
 |------|------------------|
-| E-STOP | It works through software only, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
+| E-STOP | It works through software only, tested on a computer, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
 | Temperature control | The gains were chosen on simulated ovens and still need checking on a real one. In simulation the peak was exceeded by up to 7°C. |
@@ -75,12 +75,12 @@ AD8495 boards differ in their output offset, and sellers often do not state it. 
 ## Main Menu
 
 On boot, the main menu displays:
-1. **Run Reflow** — select and start a reflow profile
-2. **Create Recipe** — create a new reflow profile
+1. **Run Reflow** — select and start a recipe
+2. **Create Recipe** — create a new recipe
 3. **Edit Recipe** — change, rename or delete an existing recipe
 4. **Bake Mode** — simple constant-temperature bake/drying
-5. **Settings** — units, system config
-6. **Calibration** — thermocouple offsets, profile calibration test, and PID/calibration data viewer
+5. **Settings** — temperature unit and longest bake time
+6. **Calibration** — thermocouple offsets, calibration test, and a view of its results
 
 Use **F1 (UP)** and **F2 (DOWN)** to scroll. Press **S (SELECT)** to enter the highlighted item.
 
@@ -347,13 +347,11 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 - **ADC range**: ±4.096V (ADS1015)
 - **Line frequency**: Auto-detected 50Hz or 60Hz via ZC interrupt timing
 - **Recipe storage**: 10 recipes in NVS
-- **PID zones**: 5 stages per recipe (PREHEAT/SOAK/REFLOW and HOLD/COOLDOWN/IDLE)
-- **Feedforward**: Ramp-rate based, capped at 80% of max output
-- **Fine-tuning**: Per-profile, per-zone ±5% conservative adjustment, sequence-numbered precedence
-- **Temperature filtering**: EMA (alpha=0.15) on both thermocouples + filtered derivative in PID
+- **Control gains**: separate sets per recipe for preheat, soak, reflow with hold, and cooldown
+- **Feedforward**: heater power calculated from the ramp and the calibrated heating rate, up to 80%. Only after a calibration
+- **Fine-tuning**: 5–10% per run and stage, for heater gains only
+- **Temperature filtering**: about 1.5 s on both thermocouples. The over-temperature check uses unfiltered values
 
 ## Firmware Version
 
-Current version: **v1.11.0**
-
-Version is defined in `main/Config.h` and appended to the firmware binary automatically by `rename_firmware.py`, which runs during `idf.py build`. Version and line frequency are shown on the GLCD splash screen, and also logged via serial monitor (`ESP_LOGI` output).
+The version and the mains frequency are shown on the startup screen and in the serial monitor. This manual describes the development version after v1.11.0, which still reports itself as 1.11.0.

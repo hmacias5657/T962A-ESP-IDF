@@ -59,14 +59,6 @@ bool ButtonDebouncer::isPressed(gpio_num_t pin) const {
     return false;
 }
 
-bool ButtonDebouncer::anyPressed() const {
-    for (int i = 0; i < NUM_BUTTONS; i++) {
-        if (_buttons[i].pressed)
-            return true;
-    }
-    return false;
-}
-
 void ButtonDebouncer::clearPress(gpio_num_t pin) {
     for (int i = 0; i < NUM_BUTTONS; i++) {
         if (_buttons[i].pin == pin) {

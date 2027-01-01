@@ -73,11 +73,6 @@ void DisplayRenderer::splash(const char* version, float lineFreqHz) {
     } while (u8g2_NextPage(&_display));
 }
 
-void DisplayRenderer::clear() {
-    u8g2_ClearBuffer(&_display);
-    u8g2_SendBuffer(&_display);
-}
-
 void DisplayRenderer::drawMenuText(int line, const char* text, bool selected) {
     int y = line * 8;
     if (selected) {
@@ -165,9 +160,9 @@ void DisplayRenderer::renderRunning(const ThermalTelemetry& telemetry, const cha
     u8g2_FirstPage(&_display);
     do {
         const char* stageNames[] = {"IDLE", "PREHEAT",  "SOAK", "REFLOW",
-                                    "HOLD", "COOLDOWN", "DONE", "FAULT"};
+                                    "HOLD", "COOLDOWN", "DONE"};
         uint8_t si = (uint8_t)telemetry.stage;
-        if (si > 7)
+        if (si > STAGE_COMPLETE)
             si = 0;
 
         snprintf(_buf, sizeof(_buf), "%s  %02d:%02d%s", stageNames[si],

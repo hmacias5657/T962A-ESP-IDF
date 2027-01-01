@@ -58,6 +58,24 @@ jobs:
             T962A_OvenController/build/*.elf
           retention-days: 30
 
+  static-analysis:
+    name: Static Analysis (clang-tidy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-tidy
+        run: |
+          python3 -m pip install --user --break-system-packages clang-tidy==21.1.6
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Uses the settings of the host tests. main.cpp needs ESP-IDF, so it is left out.
+      - name: Check for likely faults
+        run: |
+          cmake -S T962A_OvenController/test -B build-tidy -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          find T962A_OvenController/main -name '*.cpp' ! -name main.cpp -print0 | \
+            xargs -0 -P 4 -n 1 clang-tidy -p build-tidy --quiet
+
   test-host:
     name: Host Unit Tests
     runs-on: ubuntu-latest
@@ -82,4 +100,4 @@ jobs:
       - name: Run tests
         run: |
           cd T962A_OvenController/test/build
-          ctest --output-on-failure --verbose
+          ctest --output-on-failure --parallel 4

@@ -32,17 +32,12 @@ static Heard listen(Buzzer& b, int ms) {
     return h;
 }
 
-void test_every_pattern_except_the_alarm_ends_silent(void) {
-    const BuzzerPattern patterns[] = {BUZZER_BUTTON_CLICK, BUZZER_STAGE_CHANGE,
-                                      BUZZER_CYCLE_COMPLETE, BUZZER_ERROR};
-    const int beeps[] = {1, 1, 5, 5};
-    for (int i = 0; i < 4; i++) {
-        Buzzer b;
-        b.play(patterns[i]);
-        TEST_ASSERT_EQUAL_INT(beeps[i], listen(b, 5000).beeps);
-        TEST_ASSERT_EQUAL_UINT32(0, g_stubGpioLevel[PIN_BUZZER]);
-        TEST_ASSERT_FALSE(b.isPlaying());
-    }
+void test_completion_signal_ends_silent(void) {
+    Buzzer b;
+    b.play(BUZZER_CYCLE_COMPLETE);
+    TEST_ASSERT_EQUAL_INT(5, listen(b, 5000).beeps);
+    TEST_ASSERT_EQUAL_UINT32(0, g_stubGpioLevel[PIN_BUZZER]);
+    TEST_ASSERT_FALSE(b.isPlaying());
 }
 
 // The next update can come late, after the end of the pattern
@@ -69,7 +64,7 @@ void test_alarm_continues_until_stopped(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_every_pattern_except_the_alarm_ends_silent);
+    RUN_TEST(test_completion_signal_ends_silent);
     RUN_TEST(test_pattern_ends_silent_after_a_delay);
     RUN_TEST(test_alarm_continues_until_stopped);
     return UNITY_END();

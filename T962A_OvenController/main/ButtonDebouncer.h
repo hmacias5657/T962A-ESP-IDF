@@ -19,7 +19,6 @@ public:
     void init();
     void update();
     bool isPressed(gpio_num_t pin) const;
-    bool anyPressed() const;
     void clearPress(gpio_num_t pin);
     void clearAllPresses();
 
