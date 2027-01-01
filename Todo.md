@@ -12,7 +12,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
-- [x] **D9** Oven model: 120 V (user decision). Heater resistance 8.7 Ω (measured by the user): 13.8 A, about 1650 W. Ratings in the manual are for this value
+- [x] **D9** Oven model: 120 V (user decision). Heater resistance 8.7 Ω (measured by the user): 13.8 A, about 1650 W. Ratings in the manual are for this value. The cooling fan is an AC fan (confirmed by the user); its voltage and current are still to be read from the label, to size its SSR
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [x] **D3** E-STOP: normally closed (user decision). Recommended wiring with a second contact that cuts the heater power through a contactor is in the user manual
 - [x] **D4** The fan stays off during an E-STOP (user decision)

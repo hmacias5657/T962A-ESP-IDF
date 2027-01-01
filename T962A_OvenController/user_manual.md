@@ -95,7 +95,7 @@ These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A
 | Heater wiring | 12 AWG copper or larger. Near the heaters, use wire with high-temperature insulation |
 | Fuse in the oven | 20 A, at least 125 V AC |
 | Heater SSR | Zero-crossing type for AC loads, 40 A, load voltage including 120 V (often marked 24–280 V AC), input including 3 V DC (often marked 3–32 V DC). Mount it on a heat sink made for at least 20 A, because the SSR typically gives off 15 to 21 W |
-| Cooling fan SSR | Zero-crossing type for AC loads, same voltages. At least 3 times the current on the fan's label, and suitable for motors. Its minimum load current must be below the fan's current |
+| Cooling fan SSR | Zero-crossing type for AC loads, same voltages. At least 3 times the current on the fan's label, and suitable for motors. Its minimum load current must be below the fan's current. If the label cannot be read yet: 5 to 10 A with a minimum load current of 50 mA or less suits a typical small AC fan, but check it against the label before connecting the fan |
 | Contactor | At least 25 A for resistive loads (AC-1), 120 V AC / 60 Hz coil |
 | E-STOP, power contact | 120 V AC, for the current of the contactor coil |
 | E-STOP, signal contact | Suitable for low-level signals, because it switches only 3.3 V and 0.3 mA |
