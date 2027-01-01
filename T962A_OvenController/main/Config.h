@@ -18,7 +18,9 @@
 #define PIN_BTN_F3_LEFT GPIO_NUM_0   // also the BOOT button: low at power-up = programming mode
 #define PIN_BTN_F4_RIGHT GPIO_NUM_39 // input-only, no internal pull-up
 #define PIN_BTN_S_SELECT GPIO_NUM_34 // input-only, no internal pull-up
-#define PIN_ESTOP GPIO_NUM_35        // input-only, no internal pull-up
+// Normally closed to GND: low = released, high = pressed or broken wire. Input-only, no internal
+// pull-up.
+#define PIN_ESTOP GPIO_NUM_35
 #define PIN_I2C_SDA GPIO_NUM_22
 #define PIN_I2C_SCL GPIO_NUM_23
 

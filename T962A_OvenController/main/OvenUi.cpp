@@ -30,9 +30,6 @@ void OvenUi::update() {
     _buttons.update();
     _buzzer.update();
 
-    const bool stopPressed = _buttons.isPressed(PIN_ESTOP);
-    if (stopPressed)
-        _oven.emergencyStop();
     readKeys();
 
     _status = _oven.status();
@@ -55,7 +52,7 @@ void OvenUi::update() {
         const bool worse = _prevState == OVEN_STOPPED && _status.stopReason > _prevReason;
         // After a restart the screen shows the reason, without an alarm
         const bool stoppedNow = _prevState != OVEN_STOPPED && _status.stopReason != STOP_RESTART;
-        if (stopPressed || worse || stoppedNow)
+        if (worse || stoppedNow)
             _buzzer.play(BUZZER_ESTOP_ALARM);
         _menu = MENU_MAIN;
     } else if (_prevState == OVEN_STOPPED) {
@@ -553,6 +550,9 @@ void OvenUi::stopped() {
         const bool stuck = reason == STOP_HEATER_STUCK;
         line1 = stuck ? "Disconnect mains power!" : "Too hot. Wait for";
         line2 = stuck ? "Then let oven cool." : "oven to cool.";
+    } else if (_status.stopButtonOpen) {
+        line1 = "Release E-STOP, or";
+        line2 = "check its wiring.";
     } else if (_keys.select) {
         OvenCommand command = {};
         command.type = CMD_ACKNOWLEDGE;

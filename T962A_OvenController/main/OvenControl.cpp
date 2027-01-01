@@ -49,7 +49,8 @@ void OvenControl::handle(const OvenCommand& command, int64_t nowUs) {
             if (_status.state != OVEN_STOPPED || !_safety.canAcknowledge())
                 break;
             _pid.reset();
-            // Fails if there was another stop after the one that the user saw
+            // Fails if there was another stop after the one that the user saw, or if the E-STOP
+            // button is still pressed
             if (_pid.clearEmergencyStop(command.stopCount)) {
                 _status.stopReason = STOP_NONE;
                 _status.state = OVEN_IDLE;
@@ -98,17 +99,19 @@ void OvenControl::sample(int64_t nowUs) {
     in.nowMs = (uint32_t)(nowUs / 1000);
     in.heaterDuty = _pid.getHeaterDuty();
     in.mainsPulses = _pid.getZeroCrossCount();
-    const StopReason reason = _safety.update(temps, in);
+    StopReason reason = _safety.update(temps, in);
+
+    // The button blocks the outputs by itself, without this task. Its level is checked here too, in
+    // case the interrupt was missed.
+    _status.stopButtonOpen = _pid.isStopButtonOpen();
+    const bool stoppedByButton = _pid.isEstopped() && _status.state != OVEN_STOPPED;
+    if (reason == STOP_NONE && (_status.stopButtonOpen || stoppedByButton))
+        reason = STOP_BUTTON;
 
     // Also reports a more serious problem found while already stopped, such as a heater that stays
     // on after the E-STOP.
-    if (reason != STOP_NONE && (!_pid.isEstopped() || reason > _status.stopReason)) {
+    if (reason != STOP_NONE && (_status.state != OVEN_STOPPED || reason > _status.stopReason))
         stop(reason);
-    } else if (_pid.isEstopped() && _status.state != OVEN_STOPPED) {
-        // The E-STOP button acts at once, without this task
-        _status.stopReason = STOP_BUTTON;
-        _status.state = OVEN_STOPPED;
-    }
 
     if (!isActive()) {
         _pid.outputsOff();

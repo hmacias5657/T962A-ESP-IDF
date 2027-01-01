@@ -69,6 +69,19 @@ void BresenhamPID::init() {
     gpio_config(&zc_io);
     gpio_install_isr_service(0);
     gpio_isr_handler_add(PIN_ZC_INTERRUPT, handleZeroCrossing, nullptr);
+
+    gpio_config_t stop_io = {
+        .pin_bit_mask = (1ULL << PIN_ESTOP),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE, // not available on this pin
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_POSEDGE,
+    };
+    gpio_config(&stop_io);
+    gpio_isr_handler_add(PIN_ESTOP, handleStopButton, nullptr);
+    // A button that is already pressed gives no edge
+    if (isStopButtonOpen())
+        emergencyStop();
 }
 
 void BresenhamPID::setGains(const PidGains& gains) {
@@ -162,21 +175,39 @@ float BresenhamPID::getCoolingOutput() const {
 
 void BresenhamPID::emergencyStop() {
     portENTER_CRITICAL(&s_outputLock);
+    stopLocked();
+    portEXIT_CRITICAL(&s_outputLock);
+    ESP_LOGW(TAG, "EMERGENCY STOP ACTIVATED");
+}
+
+void IRAM_ATTR BresenhamPID::stopLocked() {
     _estopped = true;
     _stopCount = _stopCount + 1;
     forceOutputsOffLocked();
-    portEXIT_CRITICAL(&s_outputLock);
-    ESP_LOGW(TAG, "EMERGENCY STOP ACTIVATED");
+}
+
+bool IRAM_ATTR BresenhamPID::isStopButtonOpen() {
+    return gpio_get_level(PIN_ESTOP) != 0;
+}
+
+// Acts at once, without waiting for a task
+void IRAM_ATTR BresenhamPID::handleStopButton(void* arg) {
+    (void)arg;
+    if (!isStopButtonOpen())
+        return; // interference shorter than the time to get here
+    portENTER_CRITICAL_ISR(&s_outputLock);
+    stopLocked();
+    portEXIT_CRITICAL_ISR(&s_outputLock);
 }
 
 bool BresenhamPID::clearEmergencyStop(uint32_t acknowledgedCount) {
     portENTER_CRITICAL(&s_outputLock);
     forceOutputsOffLocked();
-    const bool current = acknowledgedCount == _stopCount;
-    if (current)
+    const bool accepted = acknowledgedCount == _stopCount && !isStopButtonOpen();
+    if (accepted)
         _estopped = false;
     portEXIT_CRITICAL(&s_outputLock);
-    return current;
+    return accepted;
 }
 
 uint32_t BresenhamPID::stopCount() {
@@ -265,7 +296,7 @@ bool BresenhamPID::applyDuties(float heater, float cooling) {
     return allowed;
 }
 
-void BresenhamPID::forceOutputsOffLocked() {
+void IRAM_ATTR BresenhamPID::forceOutputsOffLocked() {
     _heaterOnCycles = 0;
     _coolingOnCycles = 0;
     _heaterPulse = false; // also ends a mains cycle that is half done

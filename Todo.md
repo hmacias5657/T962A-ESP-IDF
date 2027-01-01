@@ -13,8 +13,8 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
-- [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
-- [ ] **D4** Run the cooling fan during an E-STOP? (affects S1, C4)
+- [x] **D3** E-STOP: normally closed (user decision). Recommended wiring with a second contact that cuts the heater power through a contactor is in the user manual
+- [x] **D4** The fan stays off during an E-STOP (user decision)
 - [x] **D5** "Preheat Temp" is used: ramp to preheat, then rise to soak temperature (user decision)
 - [x] **D6** Project licence: MIT
 
@@ -39,7 +39,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **S8** Monitor temperature in every state
 - [x] **S9** Detect stuck heater, detached sensor and lost zero-crossing (limits are estimates; tune in H4)
 - [x] **S10** Watchdog for both tasks, with reset on timeout (compiled and reviewed only; test in H2)
-- [ ] **S11** Interrupt-driven E-STOP that needs release before clearing (needs D3)
+- [x] **S11** Interrupt-driven, normally closed E-STOP that needs release before clearing (host-tested; hardware check in H1 and H2)
 - [x] **S12** Document external pull-ups and SSR pull-downs
 - [x] **S13** Keep a margin between maximum setpoint and trip limit
 - [x] **S14** Discard S presses made during a run, so they cannot start another one (compiled and reviewed only)
@@ -92,8 +92,10 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 ## Phase 5: Hardware commissioning
 
+H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist.md](T962A_OvenController/commissioning_checklist.md).
+
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
-- [ ] **H2** Low-voltage lamp: power output, E-STOP, watchdog, faults, lost mains signal
+- [ ] **H2** Lamp instead of the heater, first at 24 V, then at line voltage (120 or 240 V): power output, E-STOP, watchdog, faults, lost mains signal
 - [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
 - [ ] **H3** Measure the offset of both AD8495 modules, then compare thermocouples with a reference probe
 - [ ] **H4** Supervised low-temperature run with independent thermal cutoff; tune the stuck-heater and no-heating limits
@@ -125,3 +127,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | Q1, Q2, Q3, Q5, rest of S2: `main.cpp` split into control, user interface and storage; tasks exchange messages; an acknowledgement applies only to the stop that was seen | Firmware builds; 13 of 13 host test programs pass, now including runs, bake, calibration, faults, E-STOP, menus and saving with a simulated oven; new tests fail when the code is broken; task switching in `main.cpp` only compiled and reviewed |
 | 2026-12-31 | Q4, Q6, Q7: stronger tests and two new test programs, unused code removed, `clang-tidy` in CI, one corrected README, corrected manual | Firmware builds; 15 of 15 host test programs pass; `clang-tidy` reports nothing and fails on a planted fault; 481 small faults that the old tests missed were tried again and about half are now caught, most of the others have no real effect; the new CI job has not run on GitHub yet |
 | 2026-12-31 | D6, Q8: MIT licence, U8g2 licence text | Text only; U8g2 licence copied from its repository |
+| 2026-12-31 | D3, D4, S11: normally closed E-STOP with its own interrupt, release needed before acknowledging, fan stays off; first power-up checklist | Firmware builds; 15 of 15 host test programs pass; 8 of 8 versions with broken button code are caught; `clang-tidy` and format check pass; checklist readings taken from the firmware with a simulated oven where possible; not checked on hardware |

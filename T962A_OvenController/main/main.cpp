@@ -45,9 +45,6 @@ public:
         xQueuePeek(_statuses, &status, 0);
         return status;
     }
-    void emergencyStop() override {
-        BresenhamPID::emergencyStop();
-    }
     bool isStopped() override {
         return BresenhamPID::isEstopped();
     }
@@ -170,7 +167,8 @@ extern "C" void app_main() {
              FIRMWARE_VERSION_PATCH);
     ESP_LOGI(TAG, "OvenController v%s starting...", version);
 
-    // First of all, so that both outputs are off during the rest of the startup
+    // First of all, so that both outputs are off during the rest of the startup and the E-STOP
+    // button works
     s_pid.init();
     if (restartedAfterFailure()) {
         ESP_LOGE(TAG, "Restarted after a failure, reset reason %d", (int)esp_reset_reason());

@@ -94,7 +94,12 @@ static inline int gpio_set_level(gpio_num_t pin, uint32_t level) {
 }
 static inline int gpio_get_level(gpio_num_t pin) { return (int)g_stubGpioLevel[pin]; }
 static inline int gpio_install_isr_service(int) { return 0; }
-static inline int gpio_isr_handler_add(gpio_num_t, gpio_isr_handler_t, void*) { return 0; }
+// Interrupt handlers, so that tests can change an input and call its handler
+inline gpio_isr_handler_t g_stubGpioIsr[40] = {};
+static inline int gpio_isr_handler_add(gpio_num_t pin, gpio_isr_handler_t handler, void*) {
+    g_stubGpioIsr[pin] = handler;
+    return 0;
+}
 static inline int gpio_isr_handler_remove(gpio_num_t) { return 0; }
 static inline int gpio_set_direction(gpio_num_t, int) { return 0; }
 #define GPIO_PULLUP_ONLY 0

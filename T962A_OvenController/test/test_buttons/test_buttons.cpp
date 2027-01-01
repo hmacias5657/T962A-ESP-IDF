@@ -4,7 +4,7 @@
 #include "esp_timer.h"
 
 static const gpio_num_t KEYS[] = {PIN_BTN_F1_UP,    PIN_BTN_F2_DOWN,  PIN_BTN_F3_LEFT,
-                                  PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT, PIN_ESTOP};
+                                  PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT};
 
 void setUp(void) {
     g_stubTimeUs = 1000000;

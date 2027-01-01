@@ -53,6 +53,7 @@ struct Rig : OvenLink, TemperatureSource {
         nextSampleUs = g_stubTimeUs;
         for (int i = 0; i < 40; i++)
             g_stubGpioLevel[i] = 1;
+        g_stubGpioLevel[PIN_ESTOP] = 0;  // closed
         pid.init();
         BresenhamPID::clearEmergencyStop(BresenhamPID::stopCount());
         pid.reset();
@@ -73,9 +74,6 @@ struct Rig : OvenLink, TemperatureSource {
     }
     OvenStatus status() override {
         return published;
-    }
-    void emergencyStop() override {
-        BresenhamPID::emergencyStop();
     }
     bool isStopped() override {
         return BresenhamPID::isEstopped();
@@ -140,6 +138,12 @@ struct Rig : OvenLink, TemperatureSource {
             g_stubGpioLevel[pin] = 1;
             run(0.40f);
         }
+    }
+    // Opens or closes the E-STOP contact. Opening it also gives an interrupt.
+    void stopButton(bool open) {
+        g_stubGpioLevel[PIN_ESTOP] = open;
+        if (open)
+            g_stubGpioIsr[PIN_ESTOP](nullptr);
     }
     void up(int n = 1) {
         press(PIN_BTN_F1_UP, n);

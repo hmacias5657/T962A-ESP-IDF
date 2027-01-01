@@ -18,7 +18,7 @@ ESP32 firmware that replaces the controller of a T962A reflow oven. It follows a
 
 The oven stops, and stays off until the user acknowledges it, in these cases:
 
-- E-STOP button
+- E-STOP button pressed, or its wire broken
 - either sensor above 290 °C
 - a sensor fault, or sensors that differ by more than 45 °C
 - the temperature rises although the heater is off
@@ -26,7 +26,7 @@ The oven stops, and stays off until the user acknowledges it, in these cases:
 - the mains signal is lost
 - the firmware crashed or stopped responding
 
-These checks are software. The E-STOP button does not cut the power itself, and software cannot switch off a failed heater relay. Use an independent thermal cutoff and a way to disconnect mains power.
+These checks are software, and software cannot switch off a failed heater relay. The E-STOP button therefore needs a second contact that cuts the heater power through a contactor. Also use an independent thermal cutoff. The [user manual](T962A_OvenController/user_manual.md) explains the wiring.
 
 ## Hardware
 
@@ -38,9 +38,10 @@ These checks are software. The E-STOP button does not cut the power itself, and 
 | A/D converter | ADS1015 (I2C) |
 | Heater and oven fan | One solid-state relay (SSR) each |
 | Mains signal | Zero-crossing detector |
-| Keys | T962A membrane keypad (F1–F4, S) and an E-STOP button |
+| Keys | T962A membrane keypad (F1–F4, S) |
+| E-STOP | Latching button with two normally closed contacts, and a contactor for the heater |
 
-The [user manual](T962A_OvenController/user_manual.md) has the wiring table. It also explains how to measure the offset of the AD8495 boards, which **must** match `TC_AMP_OFFSET_V` in `Config.h`.
+The [user manual](T962A_OvenController/user_manual.md) has the wiring table. It also explains how to measure the offset of the AD8495 boards, which **must** match `TC_AMP_OFFSET_V` in `Config.h`. Use the [first power-up checklist](T962A_OvenController/commissioning_checklist.md) before connecting the heater.
 
 ## Build and flash
 
@@ -76,11 +77,12 @@ Two tasks run on separate cores and exchange only messages (`OvenLink.h`):
 - **Control task** (`OvenControl`): reads and checks the temperatures about five times a second, follows the profile, and sets the heater and fan power every 2.1 s (60 Hz) or 2.6 s (50 Hz).
 - **UI task** (`OvenUi`): keys, menus, display and buzzer. It also owns the recipes and settings.
 
-An interrupt at each zero crossing switches the outputs in full mains cycles, spread evenly. The E-STOP key blocks the outputs directly, without waiting for the control task.
+An interrupt at each zero crossing switches the outputs in full mains cycles, spread evenly. The E-STOP button has its own interrupt, which blocks the outputs without waiting for a task.
 
 ```
 T962A_OvenController/
 ├── user_manual.md              # Wiring, operation and troubleshooting
+├── commissioning_checklist.md  # First power-up, step by step
 ├── CHANGELOG.md
 ├── sdkconfig.defaults          # Project settings
 ├── partitions.csv              # Flash layout

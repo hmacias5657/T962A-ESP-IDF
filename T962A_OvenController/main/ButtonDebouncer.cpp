@@ -4,8 +4,8 @@
 #include "driver/gpio.h"
 
 ButtonDebouncer::ButtonDebouncer() {
-    gpio_num_t pins[NUM_BUTTONS] = {PIN_BTN_F1_UP,    PIN_BTN_F2_DOWN,  PIN_BTN_F3_LEFT,
-                                    PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT, PIN_ESTOP};
+    gpio_num_t pins[NUM_BUTTONS] = {PIN_BTN_F1_UP, PIN_BTN_F2_DOWN, PIN_BTN_F3_LEFT,
+                                    PIN_BTN_F4_RIGHT, PIN_BTN_S_SELECT};
     for (int i = 0; i < NUM_BUTTONS; i++) {
         _buttons[i].pin = pins[i];
         _buttons[i].lastState = true;

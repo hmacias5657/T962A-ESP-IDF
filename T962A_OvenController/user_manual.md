@@ -12,7 +12,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 
 | Area | What happens now |
 |------|------------------|
-| E-STOP | It works through software only, tested on a computer, and a broken E-STOP wire is not detected. The oven also does not check that the button has been released. **In an emergency, disconnect mains power.** |
+| E-STOP | Tested on a computer only. The controller cannot switch off a failed SSR, so the button must also cut the heater power directly; see **E-STOP button** under Wiring. **In an emergency, disconnect mains power.** |
 | Temperature scale | Set for AD8495 boards with a 1.25 V offset, but not yet checked on hardware. Measure the offset of your boards first; see **Checking the thermocouple modules**. |
 | Safety check limits | The limits for a stuck heater, missing temperature rise and lost mains signal are estimates that have not been tried on an oven. They may need adjusting in `main/Config.h`. |
 | Temperature control | The gains were chosen on simulated ovens and still need checking on a real one. In simulation the peak was exceeded by up to 7°C. |
@@ -29,7 +29,7 @@ These problems are known in the current development version. v1.11.0 and earlier
 | F3 (LEFT) | Back / cancel; switches view during a run |
 | F4 (RIGHT) | Next field; switches view during a run |
 | S (SELECT/START) | Confirm selection / start reflow; press twice to stop a run |
-| E-STOP | Emergency stop (software only; see Known Issues) |
+| E-STOP | Emergency stop: heater and fan off |
 
 ### Display
 - 128x64 GLCD screen (KS0108) with multi-page menu system
@@ -47,7 +47,7 @@ For ESP32-WROOM-32 development boards, including the WROOM-32U with external ant
 | F3 (LEFT) | 0 | None on most boards, which already have one |
 | F4 (RIGHT) | 39 | 10k to 3.3V |
 | S (SELECT) | 34 | 10k to 3.3V |
-| E-STOP | 35 | 10k to 3.3V |
+| E-STOP | 35 | 10k to 3.3V (required), 100 nF to GND recommended |
 | Zero-crossing input | 4 | None if the detector pulls the line low; internal pull-up is on |
 | Heater SSR | 16 | 10k to GND, so that it stays off while the ESP32 starts |
 | Cooling fan SSR | 17 | 10k to GND, for the same reason |
@@ -56,11 +56,26 @@ For ESP32-WROOM-32 development boards, including the WROOM-32U with external ant
 | LCD D0–D7 | 25, 26, 27, 32, 33, 19, 21, 12 | None; see below for D7 |
 | LCD RS / E / CS1 / CS2 | 14 / 2 / 15 / 13 | None |
 
-- **Keys and E-STOP** connect the pin to GND when pressed.
+- **Keys** connect the pin to GND when pressed. The **E-STOP** works the other way round; see below.
 - **F3 is on the BOOT pin.** Do not hold F3 (or the board's BOOT button) while switching on, or the ESP32 starts in programming mode and the display stays blank. Switch off and on again to recover.
 - **LCD D7 is on GPIO 12, which must be low at power-up.** Before connecting the ESP32, power the display and measure D7 against GND. It must not be pulled high. Connect the display's R/W pin to GND so that it never drives the data lines.
 - **System fan:** connect it directly to its supply so that it always runs. The controller does not switch it.
 - **Thermocouples:** TC1 amplifier output to ADS1015 A0, TC2 to A1. Power the amplifiers and the ADS1015 from 3.3V, not 5V: the ESP32 inputs do not tolerate 5V. Connect the ADS1015 ADDR pin to GND, which selects the address 0x48 that the firmware uses.
+
+### E-STOP button
+
+Use a latching emergency stop button with **two normally closed contacts**:
+
+1. **Signal contact:** between GPIO 35 and GND. Pressing the button opens it. A broken wire or a loose plug does the same, so it also stops the oven. This only works with the 10k resistor to 3.3V.
+2. **Power contact:** in series with the coil of a contactor that feeds the heater SSR. Pressing the button then cuts the heater power, even if the controller or the SSR has failed. Put the independent thermal cutoff in the same circuit. The contactor must suit the heater's current, and the contact the coil's voltage.
+
+Connect the controller supply and the zero-crossing detector before the contactor, so that the display keeps working during a stop. Mains wiring must be done by someone qualified for it.
+
+Releasing the button closes the contactor again. The controller keeps the SSR off until you acknowledge the stop, but it cannot do that with a failed SSR. After "HEATER STUCK ON", disconnect mains power before releasing the button.
+
+A button with a normally open contact does not work with this firmware: the controller then shows "E-STOP pressed" all the time.
+
+Before the first use, go through the [first power-up checklist](commissioning_checklist.md).
 
 ### Checking the thermocouple modules
 
@@ -192,10 +207,10 @@ The system is designed to enter the E-STOP state and disable both SSR outputs in
 - **Temperature not reached**: The oven was too slow for the profile, even after waiting. Check the door and the heater, or lower the temperature
 - **No mains signal**: No zero-crossing pulses for half a second during a run. Without them the outputs cannot be switched correctly
 - **Controller restarted**: The firmware crashed or stopped responding for 5 seconds, and the watchdog restarted it. The run is not resumed
-- **E-STOP**: Dedicated E-STOP button pressed
+- **E-STOP** (at all times, also in the menus): Button pressed, or its wire broken. The outputs are blocked immediately, without waiting for the other checks. Heater and fan stay off
 
 ### E-STOP Recovery
-1. Resolve the fault condition (over-temp, sensor fault, etc.)
+1. Resolve the fault condition (over-temp, sensor fault, etc.) and release the E-STOP button. While it is pressed, the display shows "Release E-STOP, or check its wiring." and the stop cannot be acknowledged
 2. The display shows "EMERGENCY STOP", the reason, both sensor temperatures, and "Press SELECT to acknowledge"
 3. Press **S (SELECT)** to acknowledge, silence the buzzer, and return to main menu
 4. After an over-temperature stop, the display shows "Too hot. Wait for oven to cool." You can acknowledge once both sensors read below 280°C. If the sensors fail while the oven is too hot, restore them first
@@ -328,6 +343,7 @@ If a run stops with "Sensor fault" or "Temperature not rising":
 | Cycle stops early | A safety check stopped it | The stop screen shows the reason; see **Safety Features** |
 | "Cannot start: no mains" | No zero-crossing pulses | Check the mains supply and the detector wiring to GPIO 4 |
 | "Controller restarted" | The firmware crashed or stopped responding | Connect the serial monitor to see the cause before using the oven again |
+| "E-STOP pressed" although it is not | Broken wire, loose plug, or a button with a normally open contact | Check that GPIO 35 is connected to GND while the button is released |
 | Buzzer constant | The E-STOP alarm sounds until the stop is acknowledged | Follow **E-STOP Recovery** |
 | "Recipe list full!" | 10 recipes are already stored | Delete or edit an existing recipe |
 | "No recipes yet" | No recipe is stored | Select **Create Recipe** |

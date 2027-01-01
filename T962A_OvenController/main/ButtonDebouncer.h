@@ -23,7 +23,7 @@ public:
     void clearAllPresses();
 
 private:
-    static const int NUM_BUTTONS = 6;
+    static const int NUM_BUTTONS = 5;
     Button _buttons[NUM_BUTTONS];
     static const uint32_t DEBOUNCE_DELAY_MS = 50;
     static const uint32_t REPEAT_DELAY_MS = 500;

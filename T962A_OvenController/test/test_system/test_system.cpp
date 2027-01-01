@@ -47,13 +47,19 @@ void test_estop_button(void) {
     rig->run(60);
     TEST_ASSERT_TRUE(BresenhamPID::getHeaterDuty() > 0.0f);
     rig->press(PIN_BTN_S_SELECT);  // must not count as an acknowledgement
-    g_stubGpioLevel[PIN_ESTOP] = 0;
-    rig->run(0.12f);  // debounce time and one pass
-    TEST_ASSERT_TRUE(rig->outputsOff());
+    rig->stopButton(true);
+    TEST_ASSERT_TRUE(rig->outputsOff());  // before any task runs
+    rig->pass();
     SHOWS(*rig, "EMERGENCY STOP");
+    rig->run(1);
+    SHOWS(*rig, "Release E-STOP, or");
+    rig->select();
+    TEST_ASSERT_TRUE(rig->isStopped());
+    TEST_ASSERT_TRUE(rig->buzzing());
     rig->run(30);
-    g_stubGpioLevel[PIN_ESTOP] = 1;
+    rig->stopButton(false);
     rig->run(30);
+    SHOWS(*rig, "Press SELECT to");
     SHOWS(*rig, "E-STOP pressed");
     TEST_ASSERT_EQUAL_INT(STOP_BUTTON, rig->published.stopReason);
     TEST_ASSERT_TRUE(rig->outputsOff());
@@ -113,13 +119,13 @@ void test_key_press_at_the_moment_of_a_stop_is_no_acknowledgement(void) {
 void test_second_stop_is_not_cleared_by_an_earlier_acknowledgement(void) {
     std::unique_ptr<Rig> rig = startedRun();
     rig->run(10);
-    rig->emergencyStop();
+    BresenhamPID::emergencyStop();
     rig->run(1);
     OvenCommand ack = {};
     ack.type = CMD_ACKNOWLEDGE;
     ack.stopCount = rig->stopCount();
     rig->send(ack);
-    rig->emergencyStop();  // before the control task handles the acknowledgement
+    BresenhamPID::emergencyStop();  // before the control task handles the acknowledgement
     rig->run(1);
     TEST_ASSERT_TRUE(rig->isStopped());
     SHOWS(*rig, "EMERGENCY STOP");
@@ -147,7 +153,9 @@ void test_stuck_heater_is_reported_after_an_estop(void) {
     std::unique_ptr<Rig> rig = startedRun();
     rig->run(30);
     rig->heaterStuck = true;
-    rig->press(PIN_ESTOP);
+    rig->stopButton(true);
+    rig->run(1);
+    rig->stopButton(false);
     TEST_ASSERT_TRUE(rig->waitFor("HEATER STUCK ON", 180));
     SHOWS(*rig, "Disconnect mains power!");
     rig->select();
@@ -181,7 +189,7 @@ void test_control_refuses_an_unsafe_or_repeated_start(void) {
     rig->run(3);
     TEST_ASSERT_EQUAL_INT(OVEN_REFLOW, rig->published.state);
     TEST_ASSERT_TRUE(rig->published.telemetry.elapsedSec >= elapsed);
-    rig->emergencyStop();
+    BresenhamPID::emergencyStop();
     rig->control.handle(c, g_stubTimeUs);  // the control task has not noticed the stop yet
     TEST_ASSERT_EQUAL_INT(OVEN_REFLOW, rig->control.status().state);
     rig->run(1);
@@ -364,6 +372,54 @@ void test_restart_after_a_crash_must_be_acknowledged(void) {
     SHOWS(rig, "=== Menu ===");
 }
 
+void test_stop_button_works_without_its_interrupt(void) {
+    std::unique_ptr<Rig> rig = startedRun();
+    rig->run(60);
+    g_stubGpioLevel[PIN_ESTOP] = 1;
+    rig->run(0.5f);
+    TEST_ASSERT_TRUE(rig->outputsOff());
+    SHOWS(*rig, "E-STOP pressed");
+}
+
+void test_short_press_of_the_stop_button_is_enough(void) {
+    std::unique_ptr<Rig> rig = startedRun();
+    rig->run(60);
+    rig->stopButton(true);
+    rig->stopButton(false);
+    rig->run(1);
+    SHOWS(*rig, "E-STOP pressed");
+    SHOWS(*rig, "Press SELECT to");
+    TEST_ASSERT_TRUE(rig->buzzing());
+}
+
+void test_broken_stop_wire_prevents_everything(void) {
+    storeRecipe();
+    Rig rig;
+    rig.stopButton(true);  // in the menu
+    rig.run(1);
+    SHOWS(rig, "Release E-STOP, or");
+    rig.select();
+    rig.select();
+    TEST_ASSERT_EQUAL_INT(OVEN_STOPPED, rig.published.state);
+    TEST_ASSERT_TRUE(rig.outputsOff());
+}
+
+void test_stop_button_after_a_restart(void) {
+    Rig rig;
+    rig.control.beginStopped(STOP_RESTART);
+    rig.published = rig.control.status();
+    rig.run(1);
+    SHOWS(rig, "Controller restarted");
+    rig.stopButton(true);
+    rig.run(1);
+    SHOWS(rig, "E-STOP pressed");
+    TEST_ASSERT_TRUE(rig.buzzing());
+    rig.stopButton(false);
+    rig.run(1);
+    rig.select();
+    SHOWS(rig, "=== Menu ===");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_complete_reflow_run);
@@ -381,5 +437,9 @@ int main(void) {
     RUN_TEST(test_full_list_and_failed_saving_are_reported);
     RUN_TEST(test_offsets_and_settings);
     RUN_TEST(test_restart_after_a_crash_must_be_acknowledged);
+    RUN_TEST(test_stop_button_works_without_its_interrupt);
+    RUN_TEST(test_short_press_of_the_stop_button_is_enough);
+    RUN_TEST(test_broken_stop_wire_prevents_everything);
+    RUN_TEST(test_stop_button_after_a_restart);
     return UNITY_END();
 }

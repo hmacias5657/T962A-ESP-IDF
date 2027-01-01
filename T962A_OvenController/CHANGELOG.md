@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - **Safety:** a run stops within about a second if the zero-crossing signal is lost, and cannot start without it. An output could previously stay on.
 - **Safety:** a watchdog restarts the controller if a task hangs for 5 seconds. After a crash or watchdog restart, the outputs stay off until the user acknowledges it.
 - The stop screen shows the reason for the stop.
+- A checklist for the first power-up, `commissioning_checklist.md`.
 - The profile clock waits for the oven: it pauses while the oven is more than 20 °C behind, and until the peak is reached within 3 °C. The display shows WAIT. A reflow run stops after waiting 5 minutes in total, a bake after 20. Previously a slow oven could finish a profile without melting the solder. Bake time now counts from when the oven is hot.
 - A run can be ended normally by pressing S twice. The heater switches off and the oven cools down.
 - The stop screen shows both sensor temperatures.
@@ -27,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - The calibration test computes gains with the SIMC rules instead of Ziegler-Nichols, which overshot in simulation.
 - Heater and fan pulses are spread evenly in full mains cycles, instead of one block every 2 to 2.5 seconds.
 - **Wiring:** pins now suit ESP32-WROOM-32 boards, which have no GPIO 37 or 38. F2 moves to GPIO 5, F3 to GPIO 0 and LCD D7 to GPIO 12. See "Wiring" in the user manual.
+- **Wiring, safety:** the E-STOP button must now have a **normally closed** contact between GPIO 35 and GND. A broken wire stops the oven. With a normally open button the oven stays stopped. The button stops both outputs through its own interrupt instead of waiting for the display task, also works if it is held at power-up, and must be released before a stop can be acknowledged.
 - **Wiring:** the system fan is no longer controlled and must be wired to run continuously. Its PWM output was never switched on.
 - **Safety:** temperatures are scaled for AD8495 amplifiers (5 mV/°C, 1.25 V offset). The previous 10 mV/°C would have shown about half the real value.
 - Project settings are now committed in `sdkconfig.defaults`: 4 MB flash, custom partition table, 240 MHz CPU, watchdog. An existing local `sdkconfig` must be regenerated with `idf.py set-target esp32` to pick them up.

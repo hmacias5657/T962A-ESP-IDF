@@ -48,7 +48,8 @@ struct OvenResult {
 struct OvenStatus {
     OvenState state = OVEN_IDLE;
     StopReason stopReason = STOP_NONE;
-    bool canAcknowledge = false;
+    bool canAcknowledge = false; // the oven is safe again; the E-STOP must be released as well
+    bool stopButtonOpen = false; // E-STOP pressed, or its wire broken
     // Why no run can start, or nullptr. Not before the first temperature reading.
     const char* startBlockedBy = "Cannot start: sensors";
     TemperatureData temps = {};
@@ -69,8 +70,7 @@ public:
     virtual ~OvenLink() = default;
     virtual bool send(const OvenCommand& command) = 0; // false if it could not be delivered
     virtual OvenStatus status() = 0;
-    // These act at once, without waiting for the control task
-    virtual void emergencyStop() = 0;
+    // The stop latch itself, which the E-STOP button sets without the control task
     virtual bool isStopped() = 0;
     virtual uint32_t stopCount() = 0;
 };

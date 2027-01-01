@@ -26,8 +26,11 @@ public:
     static bool isEstopped();
     // Number of stops so far
     static uint32_t stopCount();
+    // The E-STOP button is pressed, or its wire is broken
+    static bool isStopButtonOpen();
     // Call only when the user acknowledges the stop. Outputs stay off until set again. Returns
-    // false, and stays stopped, if there was another stop after the acknowledged one.
+    // false, and stays stopped, if there was another stop after the acknowledged one, or if the
+    // E-STOP button is not released.
     static bool clearEmergencyStop(uint32_t acknowledgedCount);
     // Turns both outputs off now, without latching.
     void outputsOff();
@@ -37,6 +40,7 @@ public:
     float getIntegral() const;
 
     static void handleZeroCrossing(void* arg);
+    static void handleStopButton(void* arg);
 
     static void measureLineFrequency();
     static uint32_t getHalfCycleUs();
@@ -66,6 +70,7 @@ private:
     // Returns false, with both duties at zero, while an emergency stop is active.
     static bool applyDuties(float heater, float cooling);
     static void forceOutputsOffLocked();
+    static void stopLocked();
 
     static volatile bool _estopped;
     static volatile uint32_t _stopCount;

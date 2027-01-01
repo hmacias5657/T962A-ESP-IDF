@@ -464,6 +464,36 @@ void test_heater_is_off_as_soon_as_the_fan_may_run(void) {
     TEST_ASSERT_TRUE(pid.compute(200.0f + COOLING_DEADBAND_C + 0.05f, 1.0f) == 0.0f);
 }
 
+// --- E-STOP button: closed = low, pressed or broken wire = high ---
+void test_stop_button_acts_from_its_interrupt(void) {
+    BresenhamPID pid;
+    pid.init();
+    TEST_ASSERT_FALSE(pid.isEstopped());
+    startFullPower(pid);
+    g_stubGpioIsr[PIN_ESTOP](nullptr);  // interference: already closed again
+    TEST_ASSERT_FALSE(pid.isEstopped());
+    const uint32_t before = pid.stopCount();
+    g_stubGpioLevel[PIN_ESTOP] = 1;
+    g_stubGpioIsr[PIN_ESTOP](nullptr);
+    TEST_ASSERT_TRUE(pid.isEstopped());
+    TEST_ASSERT_EQUAL_UINT32(before + 1, pid.stopCount());
+    assertOutputsStayOff();
+    TEST_ASSERT_FALSE(pid.clearEmergencyStop(pid.stopCount()));  // not released
+    TEST_ASSERT_TRUE(pid.isEstopped());
+    g_stubGpioLevel[PIN_ESTOP] = 0;
+    TEST_ASSERT_TRUE(pid.isEstopped());  // releasing it is not enough
+    TEST_ASSERT_TRUE(pid.clearEmergencyStop(pid.stopCount()));
+    assertOutputsStayOff();
+}
+
+void test_stop_button_pressed_at_power_up_stops(void) {
+    g_stubGpioLevel[PIN_ESTOP] = 1;
+    BresenhamPID pid;
+    pid.init();
+    TEST_ASSERT_TRUE(pid.isEstopped());
+    g_stubGpioLevel[PIN_ESTOP] = 0;
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_integral_accumulation);
@@ -501,5 +531,7 @@ int main(void) {
     RUN_TEST(test_reported_power_follows_the_last_command);
     RUN_TEST(test_a_run_is_not_influenced_by_the_previous_one);
     RUN_TEST(test_heater_is_off_as_soon_as_the_fan_may_run);
+    RUN_TEST(test_stop_button_acts_from_its_interrupt);
+    RUN_TEST(test_stop_button_pressed_at_power_up_stops);
     return UNITY_END();
 }
