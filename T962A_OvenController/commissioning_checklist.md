@@ -2,9 +2,9 @@
 
 For the first tests of the controller on real hardware. Work from top to bottom, and do not go on while a step gives another result than expected. The pins are listed under **Wiring** in the [user manual](user_manual.md).
 
-> **The oven's heater and fan stay disconnected for the whole checklist.** Parts 1 to 7 use only USB power and a low-voltage transformer. Only part 8 uses line voltage (120 V or 240 V AC, depending on the oven model), with a lamp instead of the heater. Mains wiring must be done by someone qualified for it.
+> **The oven's heater and fan stay disconnected for the whole checklist.** Parts 1 to 7 use only USB power and a low-voltage transformer. Only part 8 uses line voltage (120 V AC for this oven), with a lamp instead of the heater. Mains wiring must be done by someone qualified for it.
 
-**You need:** a multimeter, a room thermometer, a cup of warm water (about 40°C) and one of hot water (about 50°C), jumper wires, a transformer with a 24 V AC output, a 24 V lamp, and for part 8 a lamp rated for your line voltage. For the last test in part 6, also a computer with ESP-IDF.
+**You need:** a multimeter, a room thermometer, a cup of warm water (about 40°C) and one of hot water (about 50°C), jumper wires, a transformer with a 24 V AC output, a 24 V lamp, and for part 8 a 120 V lamp. For the last test in part 6, also a computer with ESP-IDF.
 
 **Write down:**
 
@@ -14,6 +14,7 @@ For the first tests of the controller on real hardware. Work from top to bottom,
 | TC1 amplifier: OUT voltage / offset | ______ V / ______ V |
 | TC2 amplifier: OUT voltage / offset | ______ V / ______ V |
 | Mains frequency shown | ______ Hz |
+| Heater resistance / current (120 ÷ resistance) | ______ Ω / ______ A |
 | Date, firmware commit | ______ |
 
 ## 1. Before connecting power
@@ -27,6 +28,7 @@ With everything unpowered, measure with the multimeter:
 - [ ] Display R/W pin to GND: 0 Ω
 - [ ] ADS1015 ADDR pin to GND: 0 Ω
 - [ ] Heater and fan SSR outputs: nothing connected
+- [ ] Oven unplugged and heater wires disconnected: total heater resistance about 9.6 Ω, which is 1500 W at 120 V. If it is clearly different, the ratings in the user manual do not apply
 
 ## 2. Display and amplifier modules, without the ESP32
 
@@ -75,7 +77,7 @@ To check the over-temperature stop without heat: switch off, disconnect the ampl
 
 ## 6. Zero-crossing and outputs, with a low-voltage lamp
 
-**Which lamp?** The lamp must be rated for the voltage that feeds it. Here that is 24 V from the transformer, so that a wiring mistake is not dangerous. A 24 V lamp must never be connected to line voltage, and a 120 V or 240 V lamp hardly glows at 24 V.
+**Which lamp?** The lamp must be rated for the voltage that feeds it. Here that is 24 V from the transformer, so that a wiring mistake is not dangerous. A 24 V lamp must never be connected to line voltage, and a 120 V lamp hardly glows at 24 V.
 
 If your zero-crossing detector or SSR does not work at 24 V, skip the steps here that need it, and do them in part 8.
 
@@ -135,8 +137,8 @@ This tests the real zero-crossing detector, SSRs and contactor. **Parts of the c
 
 **Setup:**
 
-- Use an **incandescent or halogen lamp rated for your line voltage**: 120 V for a 120 V oven, 240 V for a 240 V oven, about 40 to 100 W. LED lamps are unsuitable, because they can glow when the SSR is off and do not show partial power correctly.
-- SSRs, contactor, its coil and the detector must be rated for the same line voltage.
+- Use a **120 V incandescent or halogen lamp** of about 40 to 100 W. A 240 V oven needs a 240 V lamp. LED lamps are unsuitable, because they can glow when the SSR is off and do not show partial power correctly.
+- SSRs, contactor, its coil and the detector must have the ratings listed under **Ratings for the 120 V model** in the [user manual](user_manual.md).
 - Connect the lamp in place of the heater, after the contactor and the heater SSR. The heater stays disconnected.
 - Disconnect the USB cable, unless the computer runs on battery or the USB connection is isolated.
 

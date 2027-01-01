@@ -12,6 +12,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 
 - [x] **D1** Thermocouple amplifier: two Chiffonade AD8495 modules with a HiLetgo ADS1015 module (user decision). The seller does not state the offset, so measure it (H3)
 - [x] **D2** Board: ESP32-WROOM-32U development board with external antenna (user decision), so that Wi-Fi/Bluetooth can be used later (O3). Same pins as the WROOM-32
+- [x] **D9** Oven model: 120 V (user decision). Ratings in the manual assume 1500 W; confirm by measuring the heater resistance (H1)
 - [x] **D8** Pins: F2 to GPIO 5, F3 to GPIO 0, LCD D7 to GPIO 12; system fan always on
 - [x] **D3** E-STOP: normally closed (user decision). Recommended wiring with a second contact that cuts the heater power through a contactor is in the user manual
 - [x] **D4** The fan stays off during an E-STOP (user decision)
@@ -95,7 +96,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist.md](T962A_OvenController/commissioning_checklist.md).
 
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
-- [ ] **H2** Lamp instead of the heater, first at 24 V, then at line voltage (120 or 240 V): power output, E-STOP, watchdog, faults, lost mains signal
+- [ ] **H2** Lamp instead of the heater, first at 24 V, then at line voltage (120 V): power output, E-STOP, watchdog, faults, lost mains signal
 - [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
 - [ ] **H3** Measure the offset of both AD8495 modules, then compare thermocouples with a reference probe
 - [ ] **H4** Supervised low-temperature run with independent thermal cutoff; tune the stuck-heater and no-heating limits
@@ -128,3 +129,4 @@ H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist
 | 2026-12-31 | Q4, Q6, Q7: stronger tests and two new test programs, unused code removed, `clang-tidy` in CI, one corrected README, corrected manual | Firmware builds; 15 of 15 host test programs pass; `clang-tidy` reports nothing and fails on a planted fault; 481 small faults that the old tests missed were tried again and about half are now caught, most of the others have no real effect; the new CI job has not run on GitHub yet |
 | 2026-12-31 | D6, Q8: MIT licence, U8g2 licence text | Text only; U8g2 licence copied from its repository |
 | 2026-12-31 | D3, D4, S11: normally closed E-STOP with its own interrupt, release needed before acknowledging, fan stays off; first power-up checklist | Firmware builds; 15 of 15 host test programs pass; 8 of 8 versions with broken button code are caught; `clang-tidy` and format check pass; checklist readings taken from the firmware with a simulated oven where possible; not checked on hardware |
+| 2026-12-31 | D9: ratings for the 120 V model in the manual, checklist adapted | Text only; 1500 W taken from seller data, not from the type plate |
