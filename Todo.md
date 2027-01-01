@@ -16,7 +16,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [ ] **D3** Wire the E-STOP normally closed, and cut heater power directly? (affects S11)
 - [ ] **D4** Run the cooling fan during an E-STOP? (affects S1, C4)
 - [x] **D5** "Preheat Temp" is used: ramp to preheat, then rise to soak temperature (user decision)
-- [ ] **D6** Project licence (blocks part of Q8)
+- [x] **D6** Project licence: MIT
 
 ## Phase 0: Build and CI
 
@@ -88,7 +88,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 - [x] **Q5** Add missing tests and a thermal simulation
 - [x] **Q6** Remove unused code; run `clang-tidy` in CI
 - [x] **Q7** Correct the README and manual; keep one README
-- [ ] **Q8** Add project licence (needs D6) and U8g2 licence text
+- [x] **Q8** Add project licence and U8g2 licence text
 
 ## Phase 5: Hardware commissioning
 
@@ -124,3 +124,4 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 | 2026-12-31 | U6, U9, U12, U13: thermocouple offsets, layouts that fit, rename and delete, key repeat, display driver faults | Firmware builds; 11 of 11 host test programs pass, including all screens on a simulated KS0108; new tests fail when the fixes are removed; menu handling in `main.cpp` compiled and reviewed only; not tried on a real display |
 | 2026-12-31 | Q1, Q2, Q3, Q5, rest of S2: `main.cpp` split into control, user interface and storage; tasks exchange messages; an acknowledgement applies only to the stop that was seen | Firmware builds; 13 of 13 host test programs pass, now including runs, bake, calibration, faults, E-STOP, menus and saving with a simulated oven; new tests fail when the code is broken; task switching in `main.cpp` only compiled and reviewed |
 | 2026-12-31 | Q4, Q6, Q7: stronger tests and two new test programs, unused code removed, `clang-tidy` in CI, one corrected README, corrected manual | Firmware builds; 15 of 15 host test programs pass; `clang-tidy` reports nothing and fails on a planted fault; 481 small faults that the old tests missed were tried again and about half are now caught, most of the others have no real effect; the new CI job has not run on GitHub yet |
+| 2026-12-31 | D6, Q8: MIT licence, U8g2 licence text | Text only; U8g2 licence copied from its repository |

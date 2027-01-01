@@ -116,4 +116,6 @@ This is a rewrite of an earlier Arduino (PlatformIO) controller for ESP-IDF, wit
 
 ## Licence
 
-No licence has been chosen yet.
+This project is available under the [MIT licence](LICENSE).
+
+The display library U8g2 in `components/u8g2` keeps its own [BSD licence](T962A_OvenController/components/u8g2/LICENSE). The fonts that come with it have various licences; the firmware uses only `u8g2_font_5x7_tr`, which is in the public domain. If you distribute the compiled firmware, include both licence texts.
