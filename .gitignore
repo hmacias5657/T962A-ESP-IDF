@@ -30,3 +30,6 @@ managed_components/
 
 # Orchestration framework
 ORCHESTRATION.agnostic.md
+
+# Third-party documents, such as the oven schematic. Not covered by the project licence.
+/Documents/
