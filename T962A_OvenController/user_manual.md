@@ -87,7 +87,7 @@ This section is based on a schematic of the **220 V** version (bankras.org, revi
 - **Zero-crossing detector:** the original board has none, so one must be added. See below.
 - **Heater SSR:** the original board controls the heater through a 5V two-pin connector, so the oven probably has an SSR already. Use it again only if its label matches the ratings below and it is not damaged.
 - **Cooling fan:** runs on line voltage. The original board switches it with a triac on the board, so a new controller needs the separate fan SSR.
-- **Supply:** the original transformer gives 9V AC, which the board turns into about 12V DC for the system fan and then 5V. A new controller needs 5V for the ESP32 board and the display, and 12V for the system fan.
+- **Supply:** the original transformer gives 9V AC, which the board turns into about 12V DC for the system fan and then 5V. A new controller needs 5V for the ESP32 board and the display, and 12V for the system fan. The transformer in the 120 V version (110V to 9V AC, 5 W) gives only about 3.5 W after rectifying. That is too tight for the ESP32 with Wi-Fi, the backlight and the fan together. Use it only for the zero-crossing detector, and add a separate supply; see the ratings below.
 
 **Keypad connector:** 1 = GND, 2 = F1, 3 = F2, 4 = F3, 5 = F4, 6 = S. The original pull-up resistors are on the old board, so add those in the table above.
 
@@ -110,10 +110,10 @@ Without the contrast circuit or the reset resistor, the display can stay blank a
 
 **Zero-crossing detector from the 9V AC winding.** This avoids a direct connection to line voltage. It is a proposal that has not been built yet:
 
-1. Connect the 9V AC winding through a 1k, ¼ W resistor to pins 1 and 2 of an **H11AA1** optocoupler. The direction does not matter.
+1. Connect the 9V AC winding through a 1k, ½ W resistor to pins 1 and 2 of an **H11AA1** optocoupler. The direction does not matter.
 2. Connect pin 4 to GND and pin 5 to GPIO 4, with 10k from pin 5 to 3.3V. Leave pins 3 and 6 open.
 
-GPIO 4 then gets one short pulse at each zero crossing, 120 per second at 60 Hz, as the firmware expects. The transformer must be connected before the E-STOP contactor.
+GPIO 4 then gets one short pulse at each zero crossing, 120 per second at 60 Hz, as the firmware expects. The transformer must be connected before the E-STOP contactor. A small transformer with almost no load gives more than 9V, up to about 14V; the circuit allows for this.
 
 **SSR that does not switch reliably with 3.3V:** connect its plus input to 5V and its minus input to the collector of an NPN transistor such as a 2N3904, emitter to GND, base through 1k to GPIO 16 (or 17). Keep the 10k resistor from the GPIO to GND. The firmware does not need a change.
 
@@ -141,6 +141,7 @@ These values are for a measured heater resistance of **8.7 Ω**, which is 13.8 A
 | E-STOP, signal contact | Suitable for low-level signals, because it switches only 3.3 V and 0.3 mA |
 | Thermal cutoff in the coil circuit | 120 V AC, for the current of the contactor coil. The trip temperature is not decided yet (`Todo.md`, D7) |
 | Zero-crossing detector | Connected to the 9V AC winding as described above, or a module for 120 V AC, 60 Hz with an isolated output of at most 3.3 V |
+| Controller supply | Enclosed, isolated and safety-approved (UL or equivalent) supply, 120 V AC to 12 V DC, at least 1.5 A. Plus a step-down converter to 5 V, at least 2 A, for the ESP32 board and the display |
 | Mains inlet, cable and switch | 120 V, at least 15 A |
 | Test lamp at line voltage | 120 V, 40 to 100 W, incandescent or halogen |
 | Transformer for the 24 V test | 120 V input, 24 V AC output, rated for more than the 24 V lamp's power |

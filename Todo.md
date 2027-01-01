@@ -96,7 +96,7 @@ Progress on [PLAN.md](PLAN.md), where each ID is explained. Update this file wit
 H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist.md](T962A_OvenController/commissioning_checklist.md).
 
 - [ ] **H1** Heater disconnected: pins, display, keys, sensors, zero-crossing
-- [ ] **H6** Mains-side corrections before line voltage is used: protective earth (chassis to plug earth 0 Ω, measured by the user; door and removable panels still to be checked), switch for line and neutral, parts for at least 15 A, zero-crossing detector added (the original board has none)
+- [ ] **H6** Mains-side corrections before line voltage is used: protective earth (chassis to plug earth 0 Ω, measured by the user; door and removable panels still to be checked), switch for line and neutral, parts for at least 15 A, zero-crossing detector added (the original board has none), separate 12 V and 5 V supply (the original transformer, 110 V to 9 V AC and 5 W, is only for the detector)
 - [ ] **H2** Lamp instead of the heater, first at 24 V, then at line voltage (120 V): power output, E-STOP, watchdog, faults, lost mains signal
 - [ ] **D7** Confirm that the oven and the thermal cutoff suit the 290 °C stop; compare board and sensor temperatures, then review the 270 °C limit
 - [ ] **H3** Measure the offset of both AD8495 modules, then compare thermocouples with a reference probe
@@ -133,3 +133,4 @@ H1, H2 and the offset in H3 are covered step by step in [commissioning_checklist
 | 2026-12-31 | D9: ratings for the 120 V model in the manual, checklist adapted | Text only; 1500 W taken from seller data, not from the type plate |
 | 2026-12-31 | Ratings in the manual changed from the assumed 1500 W to the measured 8.7 Ω | Recalculated; text only |
 | 2026-12-31 | Manual and checklist: connectors, contrast, earth, zero-crossing detector and SSR driver, from a schematic of the 220 V version | Compared with the schematic; the detector and driver circuits have not been built; the 120 V version may differ |
+| 2026-12-31 | Manual: separate controller supply, because the original 5 W transformer is too small; larger resistor in the detector | Calculated; text only |
